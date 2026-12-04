@@ -97,6 +97,79 @@ export const getAvailableSlots = asyncHandler(async (req, res) => {
 });
 
 // ========================================================
+// 2A. GET AVAILABLE COUPONS LIST (GET /api/v1/coupons)
+// Active & approved promo codes list karna (optional ?city=...&cart_total=...)
+// ========================================================
+export const getAvailableCoupons = asyncHandler(async (req, res) => {
+    const { city, cart_total } = req.query;
+    const orderAmount = cart_total !== undefined && cart_total !== "" ? Number(cart_total) : null;
+
+    const coupons = await BookingModel.getAvailableCoupons(city);
+
+    const formattedCoupons = coupons.map(coupon => {
+        const minOrder = Number(coupon.min_order_amount) || 0;
+        const discountVal = Number(coupon.discount_amount) || 0;
+        const maxDiscount = coupon.max_discount_amount !== null ? Number(coupon.max_discount_amount) : null;
+
+        // Points JSON string ko clean array me parse karna
+        let pointsList = [];
+        if (coupon.points) {
+            try {
+                const parsed = JSON.parse(coupon.points);
+                if (Array.isArray(parsed)) pointsList = parsed;
+            } catch {
+                pointsList = [];
+            }
+        }
+
+        // Agar query me cart_total bheja hai to eligibility aur estimated discount calculate karein
+        let isApplicable = true;
+        let estimatedDiscount = null;
+        let amountNeeded = 0;
+
+        if (orderAmount !== null && !isNaN(orderAmount)) {
+            if (orderAmount < minOrder) {
+                isApplicable = false;
+                estimatedDiscount = 0;
+                amountNeeded = Math.round((minOrder - orderAmount) * 100) / 100;
+            } else {
+                if (coupon.discount_type === "percent") {
+                    let disc = (orderAmount * discountVal) / 100;
+                    if (maxDiscount !== null) {
+                        disc = Math.min(disc, maxDiscount);
+                    }
+                    estimatedDiscount = Math.round(disc * 100) / 100;
+                } else {
+                    estimatedDiscount = Math.round(Math.min(discountVal, orderAmount) * 100) / 100;
+                }
+            }
+        }
+
+        return {
+            id: coupon.id,
+            code: coupon.code,
+            title: coupon.title || "",
+            subtitle: coupon.subtitle || "",
+            points: pointsList,
+            discount_type: coupon.discount_type,
+            discount_amount: discountVal,
+            min_order_amount: minOrder,
+            max_discount_amount: maxDiscount,
+            expires_at: coupon.expires_at,
+            is_applicable: isApplicable,
+            estimated_discount: estimatedDiscount,
+            amount_needed: amountNeeded
+        };
+    });
+
+    res.json({
+        success: true,
+        count: formattedCoupons.length,
+        coupons: formattedCoupons
+    });
+});
+
+// ========================================================
 // 2. APPLY COUPON CODE (POST /api/v1/coupons/apply)
 // ========================================================
 export const applyCoupon = asyncHandler(async (req, res) => {

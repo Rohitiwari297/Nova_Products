@@ -677,6 +677,40 @@
           "response": []
         },
         {
+          "name": "1b. Get Available Coupons List",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/coupons?city=Noida&cart_total=1200",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "coupons"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "Noida",
+                  "description": "Optional city filter for target_cities",
+                  "disabled": false
+                },
+                {
+                  "key": "cart_total",
+                  "value": "1200",
+                  "description": "Optional cart total to preview applicability & estimated discount",
+                  "disabled": false
+                }
+              ]
+            },
+            "description": "Fetch all active, approved, and non-expired promo codes from vendor_coupons."
+          },
+          "response": []
+        },
+        {
           "name": "2. Apply Coupon Code",
           "request": {
             "method": "POST",

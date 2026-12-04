@@ -2,6 +2,7 @@ import express from "express";
 import { verifyToken } from "../../middleware/auth.middleware.js";
 import {
     getAvailableSlots,
+    getAvailableCoupons,
     applyCoupon,
     createAppointment,
     getMyAppointments,
@@ -14,6 +15,9 @@ const router = express.Router();
 
 // 1. GET /api/v1/bookings/available-slots (Public/Protected: date & city slots)
 router.get("/bookings/available-slots", getAvailableSlots);
+
+// 2A. GET /api/v1/coupons (List all active & approved coupons)
+router.get("/coupons", getAvailableCoupons);
 
 // 2. POST /api/v1/coupons/apply (Validate & calculate discount)
 router.post("/coupons/apply", applyCoupon);

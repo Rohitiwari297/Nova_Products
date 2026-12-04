@@ -38,6 +38,40 @@ export const BookingModel = {
         return rows[0] || null;
     },
 
+    // 3b. Sabhi active, approved aur non-expired coupons fetch karna (optional city filter ke sath)
+    getAvailableCoupons: async (city) => {
+        const [rows] = await Db_Pool.query(
+            `SELECT id, code, title, subtitle, points, discount_type, discount_amount,
+                    min_order_amount, max_discount_amount, usage_limit, used_count,
+                    expires_at, target_cities, order_rank
+             FROM vendor_coupons
+             WHERE status = 'active'
+               AND (approval_status = 'approved' OR approval_status IS NULL)
+               AND (expires_at IS NULL OR expires_at >= CURDATE())
+               AND (usage_limit IS NULL OR COALESCE(used_count, 0) < usage_limit)
+             ORDER BY COALESCE(order_rank, 999) ASC, id DESC`
+        );
+
+        if (!city) return rows;
+
+        const targetCity = String(city).trim().toLowerCase();
+        return rows.filter(coupon => {
+            if (!coupon.target_cities) return true;
+            try {
+                const parsed = JSON.parse(coupon.target_cities);
+                if (!Array.isArray(parsed) || parsed.length === 0) return true;
+                return parsed.some(c => {
+                    const val = String(c).trim().toLowerCase();
+                    return val === "all" || val === targetCity;
+                });
+            } catch {
+                // Fallback agar target_cities plain comma-separated string ho
+                const raw = String(coupon.target_cities).toLowerCase();
+                return raw.includes("all") || raw.includes(targetCity);
+            }
+        });
+    },
+
     // 4. Increment coupon usage count
     incrementCouponUsage: async (couponId) => {
         await Db_Pool.query(
