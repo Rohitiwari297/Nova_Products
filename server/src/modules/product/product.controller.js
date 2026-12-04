@@ -1,11 +1,11 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { ProductModel } from "../../models/products.model.js";
 
-// GET /api/v1/products (with ?search=...&page=...&limit=...)
+// 1. GET /api/v1/products (Search, Category & Pagination ke sath active products list)
 export const getProducts = asyncHandler(async (req, res) => {
     try {
-        const { search, page, limit } = req.query;
-        const result = await ProductModel.getAllProducts({ search, page, limit });
+        const { search, category, page, limit } = req.query;
+        const result = await ProductModel.getAllProducts({ search, category, page, limit });
 
         res.json({
             success: true,
@@ -17,7 +17,23 @@ export const getProducts = asyncHandler(async (req, res) => {
     }
 });
 
-// GET /api/v1/products/:id
+// 2. GET /api/v1/products/categories (Sabhi active product categories aur product count)
+export const getProductCategories = asyncHandler(async (req, res) => {
+    try {
+        const categories = await ProductModel.getProductCategories();
+
+        res.json({
+            success: true,
+            count: categories.length,
+            categories
+        });
+    } catch (error) {
+        console.error("getProductCategories Error:", error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// 3. GET /api/v1/products/:id (Single product ki full details)
 export const getProductById = asyncHandler(async (req, res) => {
     try {
         const { id } = req.params;

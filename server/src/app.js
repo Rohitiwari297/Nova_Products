@@ -8,6 +8,7 @@ import addressRouter from "./modules/address/address.router.js";
 import bookingRouter from "./modules/booking/booking.router.js";
 import productRouter from "./modules/product/product.router.js";
 import cartRouter from "./modules/cart/cart.router.js";
+import orderRouter from "./modules/order/order.router.js";
 
 const app = express();
 
@@ -51,6 +52,9 @@ app.use("/api/v1/user/addresses", addressRouter);
 
 // Cart Routes mount karein
 app.use("/api/v1/cart", cartRouter);
+
+// Product Orders & Tracking Routes mount karein
+app.use("/api/v1/orders", orderRouter);
 
 // Booking, Coupon & Appointment Routes mount karein
 app.use("/api/v1", bookingRouter);

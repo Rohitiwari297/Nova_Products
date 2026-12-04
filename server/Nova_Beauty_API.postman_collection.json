@@ -35,6 +35,11 @@
       "key": "cartItemId",
       "value": "1",
       "type": "string"
+    },
+    {
+      "key": "orderId",
+      "value": "PRD-988D5A",
+      "type": "string"
     }
   ],
   "item": [
@@ -693,6 +698,27 @@
       "name": "4. Products (Shop / Retail)",
       "item": [
         {
+          "name": "0. Get Product Categories",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/products/categories",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "products",
+                "categories"
+              ]
+            },
+            "description": "Fetch all active retail product categories with product count and sample category image."
+          },
+          "response": []
+        },
+        {
           "name": "1. Get All Products (Search & Pagination)",
           "request": {
             "method": "GET",
@@ -712,6 +738,12 @@
                   "key": "search",
                   "value": "",
                   "description": "Search query by product name or description"
+                },
+                {
+                  "key": "category",
+                  "value": "",
+                  "description": "Filter products by category name (e.g. General, Hair Care)",
+                  "disabled": true
                 },
                 {
                   "key": "page",
@@ -895,6 +927,173 @@
               ]
             },
             "description": "Clear all items from the current user cart."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Product Orders & Tracking",
+      "item": [
+        {
+          "name": "1. Place Product Order (Direct Products)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address_id\": 1,\n  \"payment_method\": \"Cash on Delivery\",\n  \"products\": [\n    {\n      \"product_id\": 2,\n      \"quantity\": 1\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "description": "Place a new retail product order using saved address_id (or raw address string & phone) and products array. Automatically checks/deducts inventory stock, calculates GST, generates PRD-XXXXXX ID and 6-digit delivery OTP."
+          },
+          "response": []
+        },
+        {
+          "name": "2. Place Product Order (From User Cart)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address\": \"House No 42, Sector 18\",\n  \"city\": \"Noida\",\n  \"phone\": \"9876543210\",\n  \"payment_method\": \"Cash on Delivery\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "description": "Place a product order directly from the logged-in user's cart product items (omit products array) and automatically clear ordered products from cart."
+          },
+          "response": []
+        },
+        {
+          "name": "3. Get Product Orders List",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "Filter by pending, assigned, shipped, completed, cancelled, or upcoming (optional)",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number"
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "Orders per page"
+                }
+              ]
+            },
+            "description": "Fetch paginated list of all product orders placed by the logged-in customer."
+          },
+          "response": []
+        },
+        {
+          "name": "4. Track Product Order",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/track",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{orderId}}",
+                "track"
+              ]
+            },
+            "description": "Track a specific product order by numeric ID or PRD-XXXXXX order_id. Returns step-by-step delivery timeline, tracking_id, OTP, vendor info, and assigned delivery partner details."
+          },
+          "response": []
+        },
+        {
+          "name": "5. Get Single Product Order Details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{orderId}}"
+              ]
+            },
+            "description": "Get full invoice and status details for a single product order."
           },
           "response": []
         }
