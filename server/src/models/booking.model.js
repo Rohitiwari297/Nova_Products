@@ -113,5 +113,38 @@ export const BookingModel = {
     // 9. Generate 6-digit service OTP
     generateServiceOTP: () => {
         return Math.floor(100000 + Math.random() * 900000).toString();
+    },
+
+    // 10. Specific slot me booked count check karna (current appointment ko chhod kar)
+    getSlotBookedCountExcluding: async (date, city, time, excludeAppointmentId) => {
+        const [rows] = await Db_Pool.query(
+            `SELECT COUNT(*) as booked_count
+             FROM appointments
+             WHERE booking_date = ?
+               AND city = ?
+               AND booking_time = ?
+               AND status != 'cancelled'
+               AND id != ?`,
+            [date, city, time, excludeAppointmentId]
+        );
+        return rows[0]?.booked_count || 0;
+    },
+
+    // 11. Appointment cancel karna (status = 'cancelled')
+    cancelAppointment: async (id, userId) => {
+        const [result] = await Db_Pool.query(
+            "UPDATE appointments SET status = 'cancelled' WHERE id = ? AND user_id = ?",
+            [id, userId]
+        );
+        return result.affectedRows > 0;
+    },
+
+    // 12. Appointment reschedule karna (nayi booking_date aur booking_time set karna)
+    rescheduleAppointment: async (id, userId, bookingDate, bookingTime) => {
+        const [result] = await Db_Pool.query(
+            "UPDATE appointments SET booking_date = ?, booking_time = ? WHERE id = ? AND user_id = ?",
+            [bookingDate, bookingTime, id, userId]
+        );
+        return result.affectedRows > 0;
     }
 };

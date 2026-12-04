@@ -397,3 +397,128 @@ export const getAppointmentDetails = asyncHandler(async (req, res) => {
         }
     });
 });
+
+// ========================================================
+// 6. CANCEL APPOINTMENT (POST /api/v1/appointments/:bookingId/cancel)
+// Customer apni upcoming/pending appointment cancel kar sakta hai
+// ========================================================
+export const cancelAppointment = asyncHandler(async (req, res) => {
+    const userId = req.user.id;
+    const { bookingId } = req.params;
+    const { reason } = req.body || {};
+
+    // 1. Appointment verify karna (ownership check ke sath)
+    const appointment = await BookingModel.getAppointmentDetails(bookingId, userId);
+    if (!appointment) {
+        return res.status(404).json({
+            success: false,
+            message: `Appointment with ID ${bookingId} not found`
+        });
+    }
+
+    // 2. Status check: completed ya already cancelled appointment cancel nahi ho sakti
+    const currentStatus = (appointment.status || "").toLowerCase();
+    if (currentStatus === "completed") {
+        return res.status(400).json({
+            success: false,
+            message: "Completed appointment cannot be cancelled"
+        });
+    }
+    if (currentStatus === "cancelled") {
+        return res.status(400).json({
+            success: false,
+            message: "Appointment is already cancelled"
+        });
+    }
+
+    // 3. Database me status 'cancelled' update karna
+    await BookingModel.cancelAppointment(appointment.id, userId);
+
+    res.json({
+        success: true,
+        message: "Appointment cancelled successfully",
+        appointment: {
+            id: appointment.id,
+            booking_id: appointment.booking_id,
+            status: "cancelled",
+            cancellation_reason: reason || "Cancelled by customer",
+            refund_status: appointment.refund_status || "none"
+        }
+    });
+});
+
+// ========================================================
+// 7. RESCHEDULE APPOINTMENT (POST /api/v1/appointments/:bookingId/reschedule)
+// Customer apni appointment ki date aur time slot change kar sakta hai
+// ========================================================
+export const rescheduleAppointment = asyncHandler(async (req, res) => {
+    const userId = req.user.id;
+    const { bookingId } = req.params;
+    const newDate = req.body.booking_date || req.body.date;
+    let newTime = req.body.booking_time || req.body.time;
+
+    // 1. Required fields validation
+    if (!newDate || !newTime) {
+        return res.status(400).json({
+            success: false,
+            message: "Both booking_date (YYYY-MM-DD) and booking_time (HH:MM:SS) are required"
+        });
+    }
+
+    // Agar time "HH:MM" format me aaya hai to ":00" append kar dena
+    if (/^\d{2}:\d{2}$/.test(String(newTime).trim())) {
+        newTime = `${String(newTime).trim()}:00`;
+    }
+
+    // 2. Appointment verify karna
+    const appointment = await BookingModel.getAppointmentDetails(bookingId, userId);
+    if (!appointment) {
+        return res.status(404).json({
+            success: false,
+            message: `Appointment with ID ${bookingId} not found`
+        });
+    }
+
+    // 3. Status check: sirf pending/assigned/confirmed/accepted appointments reschedule ho sakti hain
+    const nonReschedulable = ["completed", "cancelled", "in_progress", "arrived"];
+    if (nonReschedulable.includes((appointment.status || "").toLowerCase())) {
+        return res.status(400).json({
+            success: false,
+            message: `Appointment cannot be rescheduled when status is '${appointment.status}'`
+        });
+    }
+
+    // 4. Slot capacity check (city ke beauticians count ke hisaab se)
+    if (appointment.city) {
+        const maxCapacity = await BookingModel.getCityBeauticiansCount(appointment.city);
+        const bookedCount = await BookingModel.getSlotBookedCountExcluding(
+            newDate,
+            appointment.city,
+            newTime,
+            appointment.id
+        );
+        if (bookedCount >= maxCapacity) {
+            return res.status(400).json({
+                success: false,
+                message: "Selected time slot is fully booked. Please choose another slot."
+            });
+        }
+    }
+
+    // 5. Database me nayi date aur time update karna
+    await BookingModel.rescheduleAppointment(appointment.id, userId, newDate, newTime);
+
+    res.json({
+        success: true,
+        message: "Appointment rescheduled successfully",
+        appointment: {
+            id: appointment.id,
+            booking_id: appointment.booking_id,
+            status: appointment.status,
+            booking_date: newDate,
+            booking_time: newTime,
+            formatted_date: newDate,
+            formatted_time: formatDisplayTime(newTime)
+        }
+    });
+});

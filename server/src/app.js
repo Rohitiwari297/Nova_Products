@@ -5,6 +5,7 @@ import { config } from "./config/config.js";
 import authRouter from "./modules/auth/auth.router.js";
 import catalogRouter from "./modules/catalog/catalog.router.js";
 import addressRouter from "./modules/address/address.router.js";
+import userRouter from "./modules/user/user.router.js";
 import bookingRouter from "./modules/booking/booking.router.js";
 import productRouter from "./modules/product/product.router.js";
 import cartRouter from "./modules/cart/cart.router.js";
@@ -49,6 +50,9 @@ app.use("/api/v1/products", productRouter);
 
 // Customer Saved Addresses Routes mount karein
 app.use("/api/v1/user/addresses", addressRouter);
+
+// Customer User Profile Routes mount karein
+app.use("/api/v1/user", userRouter);
 
 // Cart Routes mount karein
 app.use("/api/v1/cart", cartRouter);

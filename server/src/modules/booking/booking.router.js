@@ -5,7 +5,9 @@ import {
     applyCoupon,
     createAppointment,
     getMyAppointments,
-    getAppointmentDetails
+    getAppointmentDetails,
+    cancelAppointment,
+    rescheduleAppointment
 } from "./booking.controller.js";
 
 const router = express.Router();
@@ -24,5 +26,11 @@ router.get("/appointments", verifyToken, getMyAppointments);
 
 // 5. GET /api/v1/appointments/:bookingId (Single booking details - Requires Customer JWT)
 router.get("/appointments/:bookingId", verifyToken, getAppointmentDetails);
+
+// 6. POST /api/v1/appointments/:bookingId/cancel (Cancel appointment - Requires Customer JWT)
+router.post("/appointments/:bookingId/cancel", verifyToken, cancelAppointment);
+
+// 7. POST /api/v1/appointments/:bookingId/reschedule (Reschedule appointment - Requires Customer JWT)
+router.post("/appointments/:bookingId/reschedule", verifyToken, rescheduleAppointment);
 
 export default router;
