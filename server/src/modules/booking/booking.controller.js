@@ -595,3 +595,181 @@ export const rescheduleAppointment = asyncHandler(async (req, res) => {
         }
     });
 });
+
+// Helper: "FACIAL (x2), WAXING" string ko [{ name, qty }] array me convert karna
+const parseBookedServices = (serviceNameStr) => {
+    if (!serviceNameStr) return [];
+    return serviceNameStr
+        .split(",")
+        .map(part => part.trim())
+        .filter(Boolean)
+        .map(part => {
+            const match = part.match(/^(.*)\s+\(x(\d+)\)$/i);
+            if (match) {
+                return { name: match[1].trim(), qty: Number(match[2]) };
+            }
+            return { name: part, qty: 1 };
+        });
+};
+
+// ========================================================
+// 8. ADD / REMOVE SERVICE IN BOOKED APPOINTMENT
+// PATCH /api/v1/appointments/:bookingId/services
+// Booked appointment me nayi service add ya existing service remove karna
+// ========================================================
+export const updateBookedAppointmentServices = asyncHandler(async (req, res) => {
+    const userId = req.user.id;
+    const { bookingId } = req.params;
+    const { action, service_id, quantity } = req.body;
+
+    // 1. Input validation
+    if (!["add", "remove"].includes(action) || !service_id) {
+        return res.status(400).json({
+            success: false,
+            message: "Valid action ('add' or 'remove') and service_id are required"
+        });
+    }
+
+    if (quantity !== undefined && (isNaN(Number(quantity)) || Number(quantity) <= 0)) {
+        return res.status(400).json({
+            success: false,
+            message: "quantity must be a positive number"
+        });
+    }
+
+    // 2. Appointment verify karna (ownership check ke sath)
+    const appointment = await BookingModel.getAppointmentDetails(bookingId, userId);
+    if (!appointment) {
+        return res.status(404).json({
+            success: false,
+            message: `Appointment with ID ${bookingId} not found`
+        });
+    }
+
+    // 3. Status check: sirf upcoming editable appointments me service badal sakte hain
+    const lockedStatuses = ["completed", "cancelled", "in_progress", "arrived"];
+    if (lockedStatuses.includes((appointment.status || "").toLowerCase())) {
+        return res.status(400).json({
+            success: false,
+            message: `Cannot modify services when appointment status is '${appointment.status}'`
+        });
+    }
+
+    // 4. Target service database se fetch karna
+    const matchedServices = await BookingModel.findActiveServicesByNamesOrId([Number(service_id)], []);
+    const targetService = matchedServices[0];
+    if (!targetService) {
+        return res.status(404).json({
+            success: false,
+            message: `Active service with ID ${service_id} not found`
+        });
+    }
+
+    // 5. Current service_name string ko parse karke add/remove apply karna
+    let currentList = parseBookedServices(appointment.service_name);
+    const existingIndex = currentList.findIndex(
+        s => s.name.toLowerCase() === targetService.name.toLowerCase()
+    );
+
+    if (action === "add") {
+        const addQty = Number(quantity) || 1;
+        if (existingIndex >= 0) {
+            currentList[existingIndex].qty += addQty;
+        } else {
+            currentList.push({ name: targetService.name, qty: addQty });
+        }
+    } else if (action === "remove") {
+        if (existingIndex < 0) {
+            return res.status(404).json({
+                success: false,
+                message: `'${targetService.name}' is not present in this appointment`
+            });
+        }
+
+        const removeQty = quantity !== undefined ? Number(quantity) : currentList[existingIndex].qty;
+        if (removeQty < currentList[existingIndex].qty) {
+            currentList[existingIndex].qty -= removeQty;
+        } else {
+            currentList.splice(existingIndex, 1);
+        }
+
+        // Kam se kam 1 service booking me rehni chahiye
+        if (currentList.length === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "Cannot remove the last service. Please cancel the appointment instead."
+            });
+        }
+    }
+
+    // 6. Bachi hui sabhi services ka fresh price nikal kar subtotal recalculate karna
+    const allNames = currentList.map(s => s.name);
+    const dbServices = await BookingModel.findActiveServicesByNamesOrId([], allNames);
+
+    const priceMap = {};
+    dbServices.forEach(s => {
+        priceMap[s.name.toLowerCase()] = { id: s.id, price: Number(s.price) };
+    });
+
+    let newSubtotal = 0;
+    let firstServiceId = appointment.service_id;
+    const formattedNames = currentList.map((item, idx) => {
+        const info = priceMap[item.name.toLowerCase()];
+        if (idx === 0 && info) firstServiceId = info.id;
+        if (info) newSubtotal += info.price * item.qty;
+        return item.qty > 1 ? `${item.name} (x${item.qty})` : item.name;
+    });
+
+    newSubtotal = Math.round(newSubtotal * 100) / 100;
+
+    // 7. Agar pehle se coupon apply tha to naye subtotal par discount recalculate karna
+    let newCouponDiscount = 0;
+    let appliedCoupon = appointment.coupon_code || "";
+    if (appliedCoupon) {
+        const coupon = await BookingModel.findCouponByCode(appliedCoupon);
+        const minOrder = Number(coupon?.min_order_amount) || 0;
+        if (coupon && newSubtotal >= minOrder) {
+            const val = Number(coupon.discount_amount);
+            newCouponDiscount = coupon.discount_type === "percent"
+                ? (newSubtotal * val) / 100
+                : Math.min(val, newSubtotal);
+            if (coupon.discount_type === "percent" && coupon.max_discount_amount) {
+                newCouponDiscount = Math.min(newCouponDiscount, Number(coupon.max_discount_amount));
+            }
+            newCouponDiscount = Math.round(newCouponDiscount * 100) / 100;
+        } else {
+            appliedCoupon = "";
+            newCouponDiscount = 0;
+        }
+    }
+
+    const newServiceNameStr = formattedNames.join(", ");
+    const gstAmount = Number(appointment.gst_amount) || 0;
+    const newFinalAmount = Math.max(0, Math.round((newSubtotal + gstAmount - newCouponDiscount) * 100) / 100);
+
+    // 8. Database me appointment update karna
+    await BookingModel.updateAppointmentServices(appointment.id, userId, {
+        service_id: firstServiceId,
+        service_name: newServiceNameStr,
+        subtotal: newSubtotal,
+        coupon_code: appliedCoupon,
+        coupon_discount: newCouponDiscount,
+        amount: newFinalAmount
+    });
+
+    res.json({
+        success: true,
+        message: action === "add" ? "Service added to appointment" : "Service removed from appointment",
+        appointment: {
+            id: appointment.id,
+            booking_id: appointment.booking_id,
+            status: appointment.status,
+            service_name: newServiceNameStr,
+            services: currentList,
+            subtotal: newSubtotal,
+            coupon_code: appliedCoupon,
+            coupon_discount: newCouponDiscount,
+            total_amount: newFinalAmount
+        }
+    });
+});

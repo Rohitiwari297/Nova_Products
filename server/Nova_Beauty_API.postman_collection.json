@@ -915,6 +915,41 @@
             "description": "Cancel an upcoming or pending appointment by numeric ID or booking_id."
           },
           "response": []
+        },
+        {
+          "name": "8. Add / Remove Service in Appointment",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"add\",\n  \"service_id\": 2,\n  \"quantity\": 1\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/appointments/{{bookingId}}/services",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "appointments",
+                "{{bookingId}}",
+                "services"
+              ]
+            },
+            "description": "Add or remove a service in an existing editable appointment (`action`: \"add\" or \"remove\"). Automatically recalculates subtotal, coupon discount, and total amount."
+          },
+          "response": []
         }
       ]
     },

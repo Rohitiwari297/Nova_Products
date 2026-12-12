@@ -116,10 +116,10 @@ export const BookingModel = {
     // 7. Get single appointment details by ID or booking_id
     getAppointmentDetails: async (bookingIdentifier, userId) => {
         const isNumeric = /^\d+$/.test(bookingIdentifier);
-        const whereClause = isNumeric 
+        const whereClause = isNumeric
             ? "(a.id = ? OR a.booking_id = ?) AND a.user_id = ?"
             : "a.booking_id = ? AND a.user_id = ?";
-        const params = isNumeric 
+        const params = isNumeric
             ? [bookingIdentifier, bookingIdentifier, userId]
             : [bookingIdentifier, userId];
 
@@ -178,6 +178,39 @@ export const BookingModel = {
         const [result] = await Db_Pool.query(
             "UPDATE appointments SET booking_date = ?, booking_time = ? WHERE id = ? AND user_id = ?",
             [bookingDate, bookingTime, id, userId]
+        );
+        return result.affectedRows > 0;
+    },
+
+    // 13. Service ID ya Name se active services fetch karna
+    findActiveServicesByNamesOrId: async (ids = [], names = []) => {
+        // Find Active Services by Id Or Name
+        const conditions = [];
+        const params = [];
+
+        if (ids.length > 0) {
+            conditions.push("id IN (?)");
+            params.push(ids);
+        }
+
+        if (names.length > 0) {
+            conditions.push("name IN (?)");
+            params.push(names);
+        }
+        if (conditions.length === 0) return [];
+
+        const [rows] = await Db_Pool.query(
+            `SELECT id, name, price FROM services WHERE (${conditions.join(" OR ")}) AND status = 'active'`,
+            params
+        );
+        return rows;
+    },
+
+    // 14. Update service & amount of appointment
+    updateAppointmentServices: async (id, userId, updateData) => {
+        const [result] = await Db_Pool.query(
+            "UPDATE appointments SET ? WHERE id = ? AND user_id = ?",
+            [updateData, id, userId]
         );
         return result.affectedRows > 0;
     }

@@ -8,7 +8,8 @@ import {
     getMyAppointments,
     getAppointmentDetails,
     cancelAppointment,
-    rescheduleAppointment
+    rescheduleAppointment,
+    updateBookedAppointmentServices
 } from "./booking.controller.js";
 
 const router = express.Router();
@@ -36,5 +37,8 @@ router.post("/appointments/:bookingId/cancel", verifyToken, cancelAppointment);
 
 // 7. POST /api/v1/appointments/:bookingId/reschedule (Reschedule appointment - Requires Customer JWT)
 router.post("/appointments/:bookingId/reschedule", verifyToken, rescheduleAppointment);
+
+// 8. PATCH /api/v1/appointments/:bookingId/services (Add or remove service in booked appointment)
+router.patch("/appointments/:bookingId/services", verifyToken, updateBookedAppointmentServices);
 
 export default router;
