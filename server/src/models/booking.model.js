@@ -92,9 +92,10 @@ export const BookingModel = {
     // 6. Get user appointments with optional status filter
     getUserAppointments: async (userId, statusFilter) => {
         let query = `
-            SELECT id, booking_id, user_id, beautician_id, service_name, customer_name, customer_phone,
-                   booking_date, booking_time, amount, subtotal, gst_amount, address, city, payment_method,
-                   status, otp, rating, coupon_code, coupon_discount, created_at
+            SELECT id, booking_id, user_id, beautician_id, service_id, service_name, services_json,
+                   customer_name, customer_phone, booking_date, booking_time, amount, subtotal,
+                   gst_amount, address, city, payment_method, status, otp, rating, coupon_code,
+                   coupon_discount, created_at
             FROM appointments
             WHERE user_id = ?
         `;
@@ -182,9 +183,8 @@ export const BookingModel = {
         return result.affectedRows > 0;
     },
 
-    // 13. Service ID ya Name se active services fetch karna
+    // 13. Service ID ya normalized Name se active services fetch karna
     findActiveServicesByNamesOrId: async (ids = [], names = []) => {
-        // Find Active Services by Id Or Name
         const conditions = [];
         const params = [];
 
@@ -193,9 +193,14 @@ export const BookingModel = {
             params.push(ids);
         }
 
-        if (names.length > 0) {
-            conditions.push("name IN (?)");
-            params.push(names);
+        const cleanNames = names
+            .map(n => String(n || "").replace(/\s+/g, " ").trim().toLowerCase())
+            .filter(Boolean);
+
+        if (cleanNames.length > 0) {
+            // DB me agar kisi service name ke aage/peeche space ya tab (CHAR(9)) ho to use clean karke match karein
+            conditions.push("LOWER(TRIM(REPLACE(name, CHAR(9), ''))) IN (?)");
+            params.push(cleanNames);
         }
         if (conditions.length === 0) return [];
 

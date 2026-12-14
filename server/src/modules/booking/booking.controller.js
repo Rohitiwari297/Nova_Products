@@ -305,8 +305,17 @@ export const createAppointment = asyncHandler(async (req, res) => {
         });
     }
 
-    // 4. Calculate Services Total & Names
-    const serviceIds = services.map(s => s.service_id).filter(Boolean);
+    // 4. Calculate Services Total & Names (duplicate service_id merge karke clean list banana)
+    const mergedServiceMap = new Map();
+    services.forEach(item => {
+        const sid = Number(item.service_id);
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        if (sid) {
+            mergedServiceMap.set(sid, (mergedServiceMap.get(sid) || 0) + qty);
+        }
+    });
+
+    const serviceIds = [...mergedServiceMap.keys()];
     if (serviceIds.length === 0) {
         return res.status(400).json({ success: false, message: "Valid service IDs are required" });
     }
@@ -323,15 +332,23 @@ export const createAppointment = asyncHandler(async (req, res) => {
 
     let subtotal = 0;
     const serviceNames = [];
+    const bookedServicesList = [];
 
-    services.forEach(item => {
-        const s = serviceMap[item.service_id];
+    for (const [sid, qty] of mergedServiceMap.entries()) {
+        const s = serviceMap[sid];
         if (s) {
-            const qty = Number(item.quantity) || 1;
-            subtotal += Number(s.price) * qty;
-            serviceNames.push(qty > 1 ? `${s.name} (x${qty})` : s.name);
+            const cleanName = normalizeServiceName(s.name);
+            const unitPrice = Number(s.price);
+            subtotal += unitPrice * qty;
+            serviceNames.push(qty > 1 ? `${cleanName} (x${qty})` : cleanName);
+            bookedServicesList.push({
+                service_id: s.id,
+                name: cleanName,
+                quantity: qty,
+                price: unitPrice
+            });
         }
-    });
+    }
 
     if (serviceNames.length === 0) {
         return res.status(400).json({ success: false, message: "None of the selected services exist" });
@@ -379,6 +396,7 @@ export const createAppointment = asyncHandler(async (req, res) => {
         beautician_id: null,
         service_id: serviceIds[0] || null,
         service_name: serviceNameStr,
+        services_json: JSON.stringify(bookedServicesList),
         customer_name: clientName,
         customer_phone: clientPhone,
         booking_date: booking_date,
@@ -412,6 +430,7 @@ export const createAppointment = asyncHandler(async (req, res) => {
             booking_date,
             booking_time: formatDisplayTime(booking_time),
             service_name: serviceNameStr,
+            services: bookedServicesList,
             customer_name: clientName,
             customer_phone: clientPhone,
             address: finalAddress,
@@ -434,14 +453,34 @@ export const getMyAppointments = asyncHandler(async (req, res) => {
 
     const appointments = await BookingModel.getUserAppointments(userId, status);
 
+    // Purani bookings (jisme services_json nahi hai) unke service_id aur price hydrate karne ke liye names collect karein
+    const namesToLookup = [];
+    appointments.forEach(a => {
+        if (!a.services_json && a.service_name) {
+            parseBookedServices(a.service_name).forEach(item => namesToLookup.push(item.name));
+        }
+    });
+
+    const lookupServices = namesToLookup.length > 0
+        ? await BookingModel.findActiveServicesByNamesOrId([], [...new Set(namesToLookup)])
+        : [];
+    const nameLookupMap = {};
+    lookupServices.forEach(s => {
+        nameLookupMap[normalizeServiceName(s.name).toLowerCase()] = s;
+    });
+
     res.json({
         success: true,
         count: appointments.length,
-        appointments: appointments.map(a => ({
-            ...a,
-            formatted_date: a.booking_date ? new Date(a.booking_date).toISOString().split("T")[0] : "",
-            formatted_time: a.booking_time ? formatDisplayTime(a.booking_time) : ""
-        }))
+        appointments: appointments.map(a => {
+            const { services_json, ...rest } = a;
+            return {
+                ...rest,
+                services: extractAppointmentServices(a, nameLookupMap),
+                formatted_date: a.booking_date ? new Date(a.booking_date).toISOString().split("T")[0] : "",
+                formatted_time: a.booking_time ? formatDisplayTime(a.booking_time) : ""
+            };
+        })
     });
 });
 
@@ -461,10 +500,22 @@ export const getAppointmentDetails = asyncHandler(async (req, res) => {
         });
     }
 
+    let nameLookupMap = {};
+    if (!appointment.services_json && appointment.service_name) {
+        const parsed = parseBookedServices(appointment.service_name);
+        const lookupServices = await BookingModel.findActiveServicesByNamesOrId([], parsed.map(p => p.name));
+        lookupServices.forEach(s => {
+            nameLookupMap[normalizeServiceName(s.name).toLowerCase()] = s;
+        });
+    }
+
+    const { services_json, ...rest } = appointment;
+
     res.json({
         success: true,
         appointment: {
-            ...appointment,
+            ...rest,
+            services: extractAppointmentServices(appointment, nameLookupMap),
             formatted_date: appointment.booking_date ? new Date(appointment.booking_date).toISOString().split("T")[0] : "",
             formatted_time: appointment.booking_time ? formatDisplayTime(appointment.booking_time) : ""
         }
@@ -596,20 +647,59 @@ export const rescheduleAppointment = asyncHandler(async (req, res) => {
     });
 });
 
-// Helper: "FACIAL (x2), WAXING" string ko [{ name, qty }] array me convert karna
+// Helper: Service name se extra tabs/spaces clean karna
+const normalizeServiceName = (name) => {
+    return String(name || "").replace(/\s+/g, " ").trim();
+};
+
+// Helper: "FACIAL (x2), WAXING" string ko duplicate merge karke [{ name, quantity }] array me convert karna
 const parseBookedServices = (serviceNameStr) => {
     if (!serviceNameStr) return [];
-    return serviceNameStr
+    const mergedMap = new Map();
+
+    serviceNameStr
         .split(",")
         .map(part => part.trim())
         .filter(Boolean)
-        .map(part => {
+        .forEach(part => {
             const match = part.match(/^(.*)\s+\(x(\d+)\)$/i);
-            if (match) {
-                return { name: match[1].trim(), qty: Number(match[2]) };
+            const rawName = match ? match[1] : part;
+            const qty = match ? Number(match[2]) : 1;
+            const cleanName = normalizeServiceName(rawName);
+            const key = cleanName.toLowerCase();
+
+            if (mergedMap.has(key)) {
+                mergedMap.get(key).quantity += qty;
+            } else {
+                mergedMap.set(key, { name: cleanName, quantity: qty });
             }
-            return { name: part, qty: 1 };
         });
+
+    return [...mergedMap.values()];
+};
+
+// Helper: Appointment ke liye structured services array (service_id, name, quantity, price) nikalna
+const extractAppointmentServices = (appointment, nameLookupMap = {}) => {
+    if (appointment.services_json) {
+        try {
+            const parsed = JSON.parse(appointment.services_json);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+                return parsed;
+            }
+        } catch {
+            // Fallback to string parser agar JSON invalid ho
+        }
+    }
+
+    return parseBookedServices(appointment.service_name).map(item => {
+        const dbMatch = nameLookupMap[item.name.toLowerCase()];
+        return {
+            service_id: dbMatch ? dbMatch.id : null,
+            name: dbMatch ? normalizeServiceName(dbMatch.name) : item.name,
+            quantity: item.quantity,
+            price: dbMatch ? Number(dbMatch.price) : null
+        };
+    });
 };
 
 // ========================================================
@@ -620,13 +710,13 @@ const parseBookedServices = (serviceNameStr) => {
 export const updateBookedAppointmentServices = asyncHandler(async (req, res) => {
     const userId = req.user.id;
     const { bookingId } = req.params;
-    const { action, service_id, quantity } = req.body;
+    const { action, service_id, service_name, quantity } = req.body;
 
     // 1. Input validation
-    if (!["add", "remove"].includes(action) || !service_id) {
+    if (!["add", "remove"].includes(action) || (!service_id && !service_name)) {
         return res.status(400).json({
             success: false,
-            message: "Valid action ('add' or 'remove') and service_id are required"
+            message: "Valid action ('add' or 'remove') and service_id (or service_name) are required"
         });
     }
 
@@ -655,40 +745,82 @@ export const updateBookedAppointmentServices = asyncHandler(async (req, res) => 
         });
     }
 
-    // 4. Target service database se fetch karna
-    const matchedServices = await BookingModel.findActiveServicesByNamesOrId([Number(service_id)], []);
+    // 4. Target service database se fetch karna (ID ya normalized name se)
+    const matchedServices = service_id
+        ? await BookingModel.findActiveServicesByNamesOrId([Number(service_id)], [])
+        : await BookingModel.findActiveServicesByNamesOrId([], [service_name]);
     const targetService = matchedServices[0];
     if (!targetService) {
         return res.status(404).json({
             success: false,
-            message: `Active service with ID ${service_id} not found`
+            message: `Active service '${service_id || service_name}' not found`
         });
     }
 
-    // 5. Current service_name string ko parse karke add/remove apply karna
-    let currentList = parseBookedServices(appointment.service_name);
-    const existingIndex = currentList.findIndex(
-        s => s.name.toLowerCase() === targetService.name.toLowerCase()
+    const targetCleanName = normalizeServiceName(targetService.name);
+
+    // 5. Existing booked services ko structured format me load karna (aur purane duplicates merge karna)
+    let currentList = [];
+    if (appointment.services_json) {
+        try {
+            const parsed = JSON.parse(appointment.services_json);
+            if (Array.isArray(parsed)) currentList = parsed;
+        } catch {
+            currentList = [];
+        }
+    }
+
+    if (currentList.length === 0) {
+        const parsedNames = parseBookedServices(appointment.service_name);
+        const existingDb = await BookingModel.findActiveServicesByNamesOrId([], parsedNames.map(p => p.name));
+        const dbNameMap = {};
+        existingDb.forEach(s => {
+            dbNameMap[normalizeServiceName(s.name).toLowerCase()] = s;
+        });
+
+        currentList = parsedNames.map(item => {
+            const matched = dbNameMap[item.name.toLowerCase()];
+            return {
+                service_id: matched ? matched.id : null,
+                name: matched ? normalizeServiceName(matched.name) : item.name,
+                quantity: item.quantity,
+                price: matched ? Number(matched.price) : 0
+            };
+        });
+    }
+
+    // Target service ko ID ya normalized name se dhoondhna
+    const existingIndex = currentList.findIndex(s =>
+        (s.service_id && Number(s.service_id) === Number(targetService.id)) ||
+        normalizeServiceName(s.name).toLowerCase() === targetCleanName.toLowerCase()
     );
 
     if (action === "add") {
         const addQty = Number(quantity) || 1;
         if (existingIndex >= 0) {
-            currentList[existingIndex].qty += addQty;
+            currentList[existingIndex].service_id = targetService.id;
+            currentList[existingIndex].name = targetCleanName;
+            currentList[existingIndex].price = Number(targetService.price);
+            currentList[existingIndex].quantity += addQty;
         } else {
-            currentList.push({ name: targetService.name, qty: addQty });
+            currentList.push({
+                service_id: targetService.id,
+                name: targetCleanName,
+                quantity: addQty,
+                price: Number(targetService.price)
+            });
         }
     } else if (action === "remove") {
         if (existingIndex < 0) {
             return res.status(404).json({
                 success: false,
-                message: `'${targetService.name}' is not present in this appointment`
+                message: `'${targetCleanName}' is not present in this appointment`
             });
         }
 
-        const removeQty = quantity !== undefined ? Number(quantity) : currentList[existingIndex].qty;
-        if (removeQty < currentList[existingIndex].qty) {
-            currentList[existingIndex].qty -= removeQty;
+        const removeQty = quantity !== undefined ? Number(quantity) : currentList[existingIndex].quantity;
+        if (removeQty < currentList[existingIndex].quantity) {
+            currentList[existingIndex].quantity -= removeQty;
         } else {
             currentList.splice(existingIndex, 1);
         }
@@ -702,23 +834,41 @@ export const updateBookedAppointmentServices = asyncHandler(async (req, res) => 
         }
     }
 
-    // 6. Bachi hui sabhi services ka fresh price nikal kar subtotal recalculate karna
-    const allNames = currentList.map(s => s.name);
-    const dbServices = await BookingModel.findActiveServicesByNamesOrId([], allNames);
+    // 6. Sabhi bachi hui services ka fresh price nikal kar subtotal recalculate karna
+    const allIds = currentList.map(s => s.service_id).filter(Boolean);
+    const allNames = currentList.filter(s => !s.service_id).map(s => s.name);
+    const dbServices = await BookingModel.findActiveServicesByNamesOrId(allIds, allNames);
 
-    const priceMap = {};
+    const idMap = {};
+    const nameMap = {};
     dbServices.forEach(s => {
-        priceMap[s.name.toLowerCase()] = { id: s.id, price: Number(s.price) };
+        idMap[s.id] = s;
+        nameMap[normalizeServiceName(s.name).toLowerCase()] = s;
     });
 
     let newSubtotal = 0;
     let firstServiceId = appointment.service_id;
-    const formattedNames = currentList.map((item, idx) => {
-        const info = priceMap[item.name.toLowerCase()];
-        if (idx === 0 && info) firstServiceId = info.id;
-        if (info) newSubtotal += info.price * item.qty;
-        return item.qty > 1 ? `${item.name} (x${item.qty})` : item.name;
+
+    currentList = currentList.map((item, idx) => {
+        const info = (item.service_id && idMap[item.service_id]) || nameMap[normalizeServiceName(item.name).toLowerCase()];
+        const unitPrice = info ? Number(info.price) : (Number(item.price) || 0);
+        const cleanName = info ? normalizeServiceName(info.name) : normalizeServiceName(item.name);
+        const sid = info ? info.id : item.service_id;
+
+        if (idx === 0 && sid) firstServiceId = sid;
+        newSubtotal += unitPrice * item.quantity;
+
+        return {
+            service_id: sid,
+            name: cleanName,
+            quantity: item.quantity,
+            price: unitPrice
+        };
     });
+
+    const formattedNames = currentList.map(item =>
+        item.quantity > 1 ? `${item.name} (x${item.quantity})` : item.name
+    );
 
     newSubtotal = Math.round(newSubtotal * 100) / 100;
 
@@ -751,6 +901,7 @@ export const updateBookedAppointmentServices = asyncHandler(async (req, res) => 
     await BookingModel.updateAppointmentServices(appointment.id, userId, {
         service_id: firstServiceId,
         service_name: newServiceNameStr,
+        services_json: JSON.stringify(currentList),
         subtotal: newSubtotal,
         coupon_code: appliedCoupon,
         coupon_discount: newCouponDiscount,
