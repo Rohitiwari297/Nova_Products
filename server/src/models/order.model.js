@@ -1,6 +1,134 @@
 import { Db_Pool } from "../config/db_conn.js";
 import crypto from "crypto";
 
+// Product name clean karne ke liye helper (extra space/tab hatana)
+const normalizeProductName = (name) => String(name || "").replace(/\s+/g, " ").trim();
+
+// Purane orders ke "Testing Product (x1), Rohit Pro (x2)" string ko structured array me badalna
+const parseOrderProductNames = (productNamesStr) => {
+    if (!productNamesStr) return [];
+    const merged = new Map();
+
+    productNamesStr
+        .split(",")
+        .map(part => part.trim())
+        .filter(Boolean)
+        .forEach(part => {
+            const match = part.match(/^(.*)\s+\(x(\d+)\)$/i);
+            const rawName = match ? match[1] : part;
+            const qty = match ? Number(match[2]) : 1;
+            const cleanName = normalizeProductName(rawName);
+            const key = cleanName.toLowerCase();
+
+            if (merged.has(key)) {
+                merged.get(key).quantity += qty;
+            } else {
+                merged.set(key, { name: cleanName, quantity: qty });
+            }
+        });
+
+    return [...merged.values()];
+};
+
+// Orders list ke liye inventory table se ek baar me product_id, price aur image URL hydrate karna
+const hydrateOrdersWithProducts = async (orders) => {
+    if (!orders || orders.length === 0) return [];
+
+    const idsToLookup = [];
+    const namesToLookup = [];
+
+    orders.forEach(order => {
+        if (order.products_json) {
+            try {
+                const parsed = JSON.parse(order.products_json);
+                if (Array.isArray(parsed)) {
+                    parsed.forEach(item => {
+                        if (item.image === undefined) {
+                            if (item.product_id) idsToLookup.push(item.product_id);
+                            else if (item.name) namesToLookup.push(item.name);
+                        }
+                    });
+                    return;
+                }
+            } catch {
+                // fallback below
+            }
+        }
+        if (order.product_names) {
+            parseOrderProductNames(order.product_names).forEach(p => namesToLookup.push(p.name));
+        }
+    });
+
+    const idMap = {};
+    const nameMap = {};
+    const uniqueIds = [...new Set(idsToLookup)].filter(Boolean);
+    const uniqueNames = [...new Set(namesToLookup.map(n => n.toLowerCase()))].filter(Boolean);
+
+    if (uniqueIds.length > 0 || uniqueNames.length > 0) {
+        const conditions = [];
+        const params = [];
+        if (uniqueIds.length > 0) {
+            conditions.push("id IN (?)");
+            params.push(uniqueIds);
+        }
+        if (uniqueNames.length > 0) {
+            conditions.push("LOWER(TRIM(REPLACE(name, CHAR(9), ''))) IN (?)");
+            params.push(uniqueNames);
+        }
+
+        const [invRows] = await Db_Pool.query(
+            `SELECT id, name, sale_price, image FROM inventory WHERE ${conditions.join(" OR ")} ORDER BY id DESC`,
+            params
+        );
+        invRows.forEach(p => {
+            idMap[p.id] = p;
+            const norm = normalizeProductName(p.name).toLowerCase();
+            // Pehli active/latest match ko store karein
+            if (!nameMap[norm]) nameMap[norm] = p;
+        });
+    }
+
+    return orders.map(order => {
+        let productsList = [];
+        if (order.products_json) {
+            try {
+                const parsed = JSON.parse(order.products_json);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    productsList = parsed.map(item => {
+                        const inv = (item.product_id && idMap[item.product_id]) ||
+                            (item.name && nameMap[normalizeProductName(item.name).toLowerCase()]);
+                        return {
+                            ...item,
+                            price: item.price ?? item.unit_price ?? (inv ? Number(inv.sale_price) : null),
+                            image: item.image ?? (inv ? inv.image : null)
+                        };
+                    });
+                }
+            } catch {
+                productsList = [];
+            }
+        }
+
+        if (productsList.length === 0 && order.product_names) {
+            productsList = parseOrderProductNames(order.product_names).map(item => {
+                const inv = nameMap[item.name.toLowerCase()];
+                return {
+                    product_id: inv ? inv.id : null,
+                    name: inv ? normalizeProductName(inv.name) : item.name,
+                    quantity: item.quantity,
+                    price: inv ? Number(inv.sale_price) : null,
+                    image: inv ? inv.image : null
+                };
+            });
+        }
+
+        return {
+            productsList,
+            primaryImage: productsList.find(p => p.image)?.image || null
+        };
+    });
+};
+
 // Order tracking milestones helper (Current status ke hisaab se step-by-step timeline banata hai)
 const buildOrderTimeline = (status, createdAt) => {
     const normalized = (status || "pending").toLowerCase();
@@ -85,7 +213,7 @@ export const OrderModel = {
 
             // Row lock ke sath inventory details fetch karna taaki concurrent orders me stock mismatch na ho
             const [dbProducts] = await conn.query(
-                `SELECT id, name, vendor_id, qty, sale_price, gst_percentage 
+                `SELECT id, name, image, vendor_id, qty, sale_price, gst_percentage 
                  FROM inventory 
                  WHERE id IN (?) AND status = 'active' AND shop = 1 
                  FOR UPDATE`,
@@ -139,11 +267,13 @@ export const OrderModel = {
                 productNameParts.push(`${product.name} (x${qty})`);
                 orderedItemsSummary.push({
                     product_id: pid,
-                    name: product.name,
+                    name: normalizeProductName(product.name),
                     quantity: qty,
+                    price: unitPrice,
                     unit_price: unitPrice,
                     gst_percentage: gstPct,
-                    line_total: Math.round((lineSubtotal + lineGst) * 100) / 100
+                    line_total: Math.round((lineSubtotal + lineGst) * 100) / 100,
+                    image: product.image || null
                 });
 
                 // Inventory se stock kam karna
@@ -171,6 +301,7 @@ export const OrderModel = {
                 user_id: userId,
                 booking_id: bookingId,
                 product_names: productNamesStr,
+                products_json: JSON.stringify(orderedItemsSummary),
                 total_amount: totalAmount,
                 subtotal: subtotal,
                 gst_amount: totalGstAmount,
@@ -209,6 +340,8 @@ export const OrderModel = {
                 order_id: bookingId,
                 booking_id: bookingId,
                 product_names: productNamesStr,
+                image: orderedItemsSummary[0]?.image || null,
+                products: orderedItemsSummary,
                 items: orderedItemsSummary,
                 subtotal,
                 gst_amount: totalGstAmount,
@@ -256,7 +389,7 @@ export const OrderModel = {
 
         // Paginated orders list fetch karna
         const [rows] = await Db_Pool.query(
-            `SELECT id, booking_id, product_names, subtotal, gst_amount, gst_percentage, total_amount,
+            `SELECT id, booking_id, product_names, products_json, subtotal, gst_amount, gst_percentage, total_amount,
                     extra_price, extra_reason, status, payment_method, address, phone, tracking_id,
                     otp, rating, refund_status, review_text, vendor_id, beautician_id, created_at
              FROM product_orders
@@ -266,15 +399,22 @@ export const OrderModel = {
             [...params, Number(limit), Number(offset)]
         );
 
+        const hydratedList = await hydrateOrdersWithProducts(rows);
+
         return {
             total,
             page: Number(page),
             limit: Number(limit),
             totalPages: Math.ceil(total / Number(limit)),
-            orders: rows.map(row => ({
-                ...row,
-                order_id: row.booking_id
-            }))
+            orders: rows.map((row, idx) => {
+                const { products_json, ...rest } = row;
+                return {
+                    ...rest,
+                    order_id: row.booking_id,
+                    image: hydratedList[idx]?.primaryImage || null,
+                    products: hydratedList[idx]?.productsList || []
+                };
+            })
         };
     },
 
@@ -309,11 +449,15 @@ export const OrderModel = {
         const order = rows[0];
         if (!order) return null;
 
+        const [hydrated] = await hydrateOrdersWithProducts([order]);
+
         return {
             id: order.id,
             order_id: order.booking_id,
             booking_id: order.booking_id,
             product_names: order.product_names,
+            image: hydrated?.primaryImage || null,
+            products: hydrated?.productsList || [],
             status: order.status,
             tracking_id: order.tracking_id,
             otp: order.otp,
