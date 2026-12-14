@@ -205,7 +205,7 @@ export const BookingModel = {
         if (conditions.length === 0) return [];
 
         const [rows] = await Db_Pool.query(
-            `SELECT id, name, price FROM services WHERE (${conditions.join(" OR ")}) AND status = 'active'`,
+            `SELECT id, name, price, image FROM services WHERE (${conditions.join(" OR ")}) AND status = 'active'`,
             params
         );
         return rows;
