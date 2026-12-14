@@ -11,6 +11,7 @@ import {
     rescheduleAppointment,
     updateBookedAppointmentServices
 } from "./booking.controller.js";
+import { addReview } from "../review/review.controller.js";
 
 const router = express.Router();
 
@@ -40,5 +41,8 @@ router.post("/appointments/:bookingId/reschedule", verifyToken, rescheduleAppoin
 
 // 8. PATCH /api/v1/appointments/:bookingId/services (Add or remove service in booked appointment)
 router.patch("/appointments/:bookingId/services", verifyToken, updateBookedAppointmentServices);
+
+// 9. POST /api/v1/appointments/:bookingId/rate (Submit rating & review for completed appointment)
+router.post("/appointments/:bookingId/rate", verifyToken, addReview);
 
 export default router;

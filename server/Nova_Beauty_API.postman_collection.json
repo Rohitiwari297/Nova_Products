@@ -1422,6 +1422,200 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "8. Reviews & Ratings",
+      "item": [
+        {
+          "name": "1. Add Review / Rating (Appointment or Product Order)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"booking_id\": \"{{bookingId}}\",\n  \"type\": \"appointment\",\n  \"rating\": 5,\n  \"review_text\": \"Amazing doorstep service! Beautician was very polite and professional.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ]
+            },
+            "description": "Submit a 1-5 star rating and review_text for a completed appointment (`ORD-XXXXXX`) or delivered product order (`PRD-XXXXXX`)."
+          },
+          "response": []
+        },
+        {
+          "name": "2. Rate Completed Appointment (Alias)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 5,\n  \"review_text\": \"Excellent facial and clean setup!\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/appointments/{{bookingId}}/rate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "appointments",
+                "{{bookingId}}",
+                "rate"
+              ]
+            },
+            "description": "Submit rating and review directly on a completed appointment."
+          },
+          "response": []
+        },
+        {
+          "name": "3. Get All Reviews & Rating Summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews?type=appointment&page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "appointment",
+                  "description": "appointment or product"
+                },
+                {
+                  "key": "service_id",
+                  "value": "",
+                  "description": "Filter reviews for a specific service ID (optional)",
+                  "disabled": true
+                },
+                {
+                  "key": "min_rating",
+                  "value": "1",
+                  "description": "Minimum star rating 1-5 (optional)",
+                  "disabled": true
+                },
+                {
+                  "key": "only_with_text",
+                  "value": "true",
+                  "description": "Set true to fetch only reviews containing written feedback",
+                  "disabled": true
+                },
+                {
+                  "key": "city",
+                  "value": "",
+                  "description": "Optional city filter",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Fetch paginated customer reviews with average rating and 1-5 star breakdown."
+          },
+          "response": []
+        },
+        {
+          "name": "4. Get Testimonials (4+ Star Social Proof)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/testimonials?limit=10&page=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "testimonials"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "",
+                  "description": "Optional city filter",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Fetch top customer testimonials (rating >= 4 with written review_text) for homepage social proof."
+          },
+          "response": []
+        },
+        {
+          "name": "5. Get My Submitted Reviews",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/reviews/my",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews",
+                "my"
+              ]
+            },
+            "description": "Fetch all reviews submitted by the currently logged-in customer."
+          },
+          "response": []
+        }
+      ]
     }
   ]
 }

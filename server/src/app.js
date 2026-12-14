@@ -10,6 +10,8 @@ import bookingRouter from "./modules/booking/booking.router.js";
 import productRouter from "./modules/product/product.router.js";
 import cartRouter from "./modules/cart/cart.router.js";
 import orderRouter from "./modules/order/order.router.js";
+import reviewRouter from "./modules/review/review.router.js";
+import { getTestimonials } from "./modules/review/review.controller.js";
 
 const app = express();
 
@@ -59,6 +61,10 @@ app.use("/api/v1/cart", cartRouter);
 
 // Product Orders & Tracking Routes mount karein
 app.use("/api/v1/orders", orderRouter);
+
+// Reviews & Testimonials Routes mount karein
+app.use("/api/v1/reviews", reviewRouter);
+app.get("/api/v1/testimonials", getTestimonials);
 
 // Booking, Coupon & Appointment Routes mount karein
 app.use("/api/v1", bookingRouter);

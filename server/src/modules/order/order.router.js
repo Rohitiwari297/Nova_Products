@@ -6,6 +6,7 @@ import {
     trackProductOrder,
     getProductOrderById
 } from "./order.controller.js";
+import { addReview } from "../review/review.controller.js";
 
 const router = express.Router();
 
@@ -23,5 +24,8 @@ router.get("/:id/track", trackProductOrder);
 
 // 4. GET /api/v1/orders/:id - Single product order details
 router.get("/:id", getProductOrderById);
+
+// 5. POST /api/v1/orders/:id/rate - Delivered product order ko rating & review dena
+router.post("/:id/rate", addReview);
 
 export default router;
