@@ -1616,6 +1616,94 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "9. Wallet & Passbook",
+      "item": [
+        {
+          "name": "1. Get Wallet Balance & Transactions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/wallet?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "wallet"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "credit",
+                  "description": "Optional filter: credit or debit",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Fetch logged-in customer current wallet_balance, total credited/debited summary, and passbook transactions."
+          },
+          "response": []
+        },
+        {
+          "name": "2. Get Wallet Transactions (Passbook Alias)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/wallet/transactions?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "wallet",
+                "transactions"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "credit",
+                  "description": "Optional filter: credit or debit",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Fetch paginated wallet credit/debit transactions history for logged-in customer."
+          },
+          "response": []
+        }
+      ]
     }
   ]
 }
