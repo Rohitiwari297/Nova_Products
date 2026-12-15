@@ -165,13 +165,100 @@ export const BookingModel = {
         return rows[0]?.booked_count || 0;
     },
 
-    // 11. Appointment cancel karna (status = 'cancelled')
+    // 11. Appointment cancel karna (Online / Wallet payment hone par atomic transaction me wallet refund bhi karega)
     cancelAppointment: async (id, userId) => {
-        const [result] = await Db_Pool.query(
-            "UPDATE appointments SET status = 'cancelled' WHERE id = ? AND user_id = ?",
-            [id, userId]
-        );
-        return result.affectedRows > 0;
+        const conn = await Db_Pool.getConnection();
+        try {
+            await conn.beginTransaction();
+
+            // Row lock lein taaki ek hi booking par double-refund kabhi na ho sake
+            const [rows] = await conn.query(
+                `SELECT id, booking_id, amount, payment_method, status, refund_status
+                 FROM appointments
+                 WHERE id = ? AND user_id = ?
+                 FOR UPDATE`,
+                [id, userId]
+            );
+
+            const appt = rows[0];
+            if (!appt) {
+                await conn.rollback();
+                return { error: "Appointment not found", statusCode: 404 };
+            }
+
+            const currentStatus = (appt.status || "").toLowerCase();
+            if (currentStatus === "completed") {
+                await conn.rollback();
+                return { error: "Completed appointment cannot be cancelled", statusCode: 400 };
+            }
+            if (currentStatus === "cancelled") {
+                await conn.rollback();
+                return { error: "Appointment is already cancelled", statusCode: 400 };
+            }
+
+            // Check karein ki payment prepaid (Online / Wallet / Card / UPI / PayU) thi ya COD
+            const pm = (appt.payment_method || "").trim().toLowerCase();
+            const codMethods = ["", "cash on delivery", "cod", "cash", "pay on service", "pay after service"];
+            const isPrepaid = !codMethods.includes(pm);
+            const paidAmount = Math.round((Number(appt.amount) || 0) * 100) / 100;
+            const currentRefundStatus = (appt.refund_status || "none").toLowerCase();
+
+            let refundedToWallet = false;
+            let refundAmount = 0;
+            let newRefundStatus = appt.refund_status || "none";
+
+            if (isPrepaid && paidAmount > 0 && currentRefundStatus === "none") {
+                refundedToWallet = true;
+                refundAmount = paidAmount;
+                newRefundStatus = "refunded_wallet";
+
+                // 1. User ke wallet_balance me paise credit karein
+                await conn.query(
+                    "UPDATE users SET wallet_balance = COALESCE(wallet_balance, 0) + ? WHERE id = ?",
+                    [refundAmount, userId]
+                );
+
+                // 2. wallet_transactions table me credit passbook entry insert karein
+                await conn.query(
+                    "INSERT INTO wallet_transactions (user_id, amount, type, reason, reference_id) VALUES (?, ?, 'credit', ?, ?)",
+                    [userId, refundAmount, "Refund for cancelled booking", appt.booking_id]
+                );
+
+                // 3. Appointment status 'cancelled' aur refund_status 'refunded_wallet' update karein
+                await conn.query(
+                    "UPDATE appointments SET status = 'cancelled', refund_status = 'refunded_wallet' WHERE id = ? AND user_id = ?",
+                    [id, userId]
+                );
+            } else {
+                // COD ya 0 amount booking sirf cancel hogi
+                await conn.query(
+                    "UPDATE appointments SET status = 'cancelled' WHERE id = ? AND user_id = ?",
+                    [id, userId]
+                );
+            }
+
+            // Updated wallet balance fetch karein
+            const [userRows] = await conn.query(
+                "SELECT wallet_balance FROM users WHERE id = ? LIMIT 1",
+                [userId]
+            );
+            const updatedWalletBalance = Number(userRows[0]?.wallet_balance) || 0;
+
+            await conn.commit();
+
+            return {
+                success: true,
+                refunded_to_wallet: refundedToWallet,
+                refund_amount: refundAmount,
+                refund_status: newRefundStatus,
+                wallet_balance: updatedWalletBalance
+            };
+        } catch (err) {
+            await conn.rollback();
+            throw err;
+        } finally {
+            conn.release();
+        }
     },
 
     // 12. Appointment reschedule karna (nayi booking_date aur booking_time set karna)

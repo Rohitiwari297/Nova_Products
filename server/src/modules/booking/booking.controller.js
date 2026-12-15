@@ -599,18 +599,33 @@ export const cancelAppointment = asyncHandler(async (req, res) => {
         });
     }
 
-    // 3. Database me status 'cancelled' update karna
-    await BookingModel.cancelAppointment(appointment.id, userId);
+    // 3. Database me transaction ke sath cancel + wallet refund (agar Online/Wallet payment thi)
+    const cancelResult = await BookingModel.cancelAppointment(appointment.id, userId);
+
+    if (cancelResult.error) {
+        return res.status(cancelResult.statusCode || 400).json({
+            success: false,
+            message: cancelResult.error
+        });
+    }
+
+    const message = cancelResult.refunded_to_wallet
+        ? `Appointment cancelled successfully and ₹${cancelResult.refund_amount} refunded to your wallet`
+        : "Appointment cancelled successfully";
 
     res.json({
         success: true,
-        message: "Appointment cancelled successfully",
+        message,
         appointment: {
             id: appointment.id,
             booking_id: appointment.booking_id,
             status: "cancelled",
             cancellation_reason: reason || "Cancelled by customer",
-            refund_status: appointment.refund_status || "none"
+            payment_method: appointment.payment_method,
+            refund_status: cancelResult.refund_status,
+            refund_amount: cancelResult.refund_amount,
+            refunded_to_wallet: cancelResult.refunded_to_wallet,
+            wallet_balance: cancelResult.wallet_balance
         }
     });
 });
