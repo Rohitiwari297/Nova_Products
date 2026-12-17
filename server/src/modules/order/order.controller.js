@@ -3,6 +3,7 @@ import { OrderModel } from "../../models/order.model.js";
 import { AddressModel } from "../../models/address.model.js";
 import { UserModel } from "../../models/user.model.js";
 import { CatalogModel } from "../../models/catalog.model.js";
+import { sendPushToUser } from "../../utils/firebasePush.js";
 
 // ========================================================
 // 1. PLACE PRODUCT ORDER (POST /api/v1/orders)
@@ -106,6 +107,16 @@ export const placeProductOrder = asyncHandler(async (req, res) => {
             payment_method,
             clearCart: clear_cart !== false
         });
+
+        // Non-blocking product order push notification
+        sendPushToUser({
+            userId,
+            title: "Order Placed Successfully 🛍️",
+            body: `Your product order ${order.booking_id} (₹${order.total_amount}) has been placed.`,
+            type: "order",
+            productOrderId: order.id,
+            data: { order_id: order.booking_id, status: "pending", type: "order_created" }
+        }).catch(err => console.error("Order Push Error:", err.message));
 
         res.status(201).json({
             success: true,

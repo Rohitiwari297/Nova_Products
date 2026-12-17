@@ -21,4 +21,7 @@ export const config = {
         peid: process.env.SMS_PEID || "",
         exposeOtpInResponse: process.env.OTP_EXPOSE_IN_RESPONSE === "true",
     },
+    firebase: {
+        serviceAccountPath: process.env.FIREBASE_SERVICE_ACCOUNT_PATH || "./src/config/firebase-adminsdk.json",
+    },
 };

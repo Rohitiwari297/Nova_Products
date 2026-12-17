@@ -2,6 +2,7 @@ import express from "express";
 import { verifyToken } from "../../middleware/auth.middleware.js";
 import { uploadProfilePhoto } from "../../middleware/upload.middleware.js";
 import { getUserProfile, updateUserProfile } from "./user.controller.js";
+import { saveFcmToken } from "../notification/notification.controller.js";
 
 const router = express.Router();
 
@@ -17,5 +18,8 @@ router.patch("/profile", uploadProfilePhoto, updateUserProfile);
 
 // 3. POST /api/v1/user/profile/photo - Dedicated profile photo upload endpoint
 router.post("/profile/photo", uploadProfilePhoto, updateUserProfile);
+
+// 4. POST /api/v1/user/fcm-token - Device FCM token save karne ka alias endpoint
+router.post("/fcm-token", saveFcmToken);
 
 export default router;

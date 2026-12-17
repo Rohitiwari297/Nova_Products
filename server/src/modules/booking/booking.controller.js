@@ -3,6 +3,7 @@ import { BookingModel } from "../../models/booking.model.js";
 import { AddressModel } from "../../models/address.model.js";
 import { UserModel } from "../../models/user.model.js";
 import { CatalogModel } from "../../models/catalog.model.js";
+import { sendPushToUser } from "../../utils/firebasePush.js";
 import { Db_Pool } from "../../config/db_conn.js";
 
 // Master Slots List (09:00 AM se 06:30 PM tak, 30 min interval)
@@ -445,6 +446,16 @@ export const createAppointment = asyncHandler(async (req, res) => {
     const newAppointmentId = await BookingModel.createAppointment(appointmentPayload);
     const appointmentDetails = await BookingModel.getAppointmentDetails(newAppointmentId, userId);
 
+    // Non-blocking push notification & DB notification log
+    sendPushToUser({
+        userId,
+        title: "Booking Confirmed 🌸",
+        body: `Your appointment ${bookingId} for ${serviceNameStr} is booked for ${booking_date} at ${formatDisplayTime(booking_time)}.`,
+        type: "booking",
+        appointmentId: newAppointmentId,
+        data: { booking_id: bookingId, status: "pending", type: "appointment_created" }
+    }).catch(err => console.error("Booking Push Error:", err.message));
+
     res.status(201).json({
         success: true,
         message: "Appointment booked successfully!",
@@ -637,6 +648,18 @@ export const cancelAppointment = asyncHandler(async (req, res) => {
     const message = cancelResult.refunded_to_wallet
         ? `Appointment cancelled successfully and ₹${cancelResult.refund_amount} refunded to your wallet`
         : "Appointment cancelled successfully";
+
+    // Non-blocking cancellation / wallet refund push notification
+    sendPushToUser({
+        userId,
+        title: "Appointment Cancelled",
+        body: cancelResult.refunded_to_wallet
+            ? `Your booking ${appointment.booking_id} was cancelled & ₹${cancelResult.refund_amount} has been credited to your wallet.`
+            : `Your booking ${appointment.booking_id} has been cancelled.`,
+        type: "alert",
+        appointmentId: appointment.id,
+        data: { booking_id: appointment.booking_id, status: "cancelled", type: "appointment_cancelled" }
+    }).catch(err => console.error("Cancel Push Error:", err.message));
 
     res.json({
         success: true,
