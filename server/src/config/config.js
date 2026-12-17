@@ -10,4 +10,15 @@ export const config = {
         database: process.env.DB_NAME,
         port: Number(process.env.DB_PORT) || 3306,
     },
+    sms: {
+        apiUrl: process.env.SMS_API_URL || "http://bulksms.saakshisoftware.com/api/mt/SendSMS",
+        user: process.env.SMS_USER,
+        password: process.env.SMS_PASSWORD,
+        senderId: process.env.SMS_SENDER_ID || "NOVANB",
+        channel: process.env.SMS_CHANNEL || "Trans",
+        templateId: process.env.SMS_TEMPLATE_ID,
+        route: process.env.SMS_ROUTE || "",
+        peid: process.env.SMS_PEID || "",
+        exposeOtpInResponse: process.env.OTP_EXPOSE_IN_RESPONSE === "true",
+    },
 };

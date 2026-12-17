@@ -1,6 +1,8 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { UserModel } from "../../models/user.model.js";
 import { ReferralModel } from "../../models/referral.model.js";
+import { config } from "../../config/config.js";
+import { sendOtpSms } from "../../utils/smsService.js";
 import bcrypt from "bcryptjs";
 import { genToken } from "../../utils/genToken.js";
 import { rolesConst, userStatus } from "../../utils/constaint.js";
@@ -304,32 +306,50 @@ export const resetPassword = asyncHandler(async (req, res) => {
 
 // ==========================================
 // 7. SEND PHONE OTP (POST /api/v1/auth/send-otp)
-// Mobile number par login ke liye 6-digit OTP generate karta hai
+// Mobile number par login ke liye 6-digit OTP generate karke real SMS gateway se bhejta hai
 // ==========================================
 export const sendOtp = asyncHandler(async (req, res) => {
     const { phone } = req.body;
     const cleanPhone = normalizePhone(phone);
 
-    if (!cleanPhone || cleanPhone.length < 10) {
+    if (!cleanPhone || cleanPhone.length !== 10 || !/^[6-9]\d{9}$/.test(cleanPhone)) {
         return res.status(400).json({
             success: false,
-            message: "Please provide a valid 10-digit mobile number"
+            message: "Please provide a valid 10-digit Indian mobile number"
         });
     }
 
-    // 6-digit OTP generate karke 10 minute expiry ke sath phone_otps table me save karna
+    // 1. 6-digit OTP generate karke 10 minute expiry ke sath phone_otps table me save karna
     const otp = generateSixDigitOtp();
     const expiresAt = Math.floor(Date.now() / 1000) + 10 * 60;
     await UserModel.savePhoneOtp(cleanPhone, otp, expiresAt);
 
-    // Note: Production me SMS gateway (MSG91 / Fast2SMS / Twilio) yahan call hoga
-    res.json({
+    // 2. Saakshi Software Bulk SMS Gateway ke through real OTP SMS bhejna
+    const smsResult = await sendOtpSms(cleanPhone, otp);
+
+    if (!smsResult.success) {
+        console.error("SMS Gateway Error:", smsResult);
+        return res.status(502).json({
+            success: false,
+            message: "Failed to send OTP SMS. Please try again.",
+            gateway_error: smsResult.errorMessage
+        });
+    }
+
+    const responsePayload = {
         success: true,
-        message: "OTP sent successfully (valid for 10 minutes)",
+        message: `OTP sent successfully to +91${cleanPhone} (valid for 10 minutes)`,
         phone: cleanPhone,
         expires_in_seconds: 600,
-        otp
-    });
+        sms_job_id: smsResult.jobId
+    };
+
+    // Security: Production me OTP response me hide rehta hai; sirf OTP_EXPOSE_IN_RESPONSE=true par dikhega
+    if (config.sms.exposeOtpInResponse) {
+        responsePayload.otp = otp;
+    }
+
+    res.json(responsePayload);
 });
 
 // ==========================================

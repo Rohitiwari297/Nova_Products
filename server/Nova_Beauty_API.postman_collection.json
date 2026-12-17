@@ -266,7 +266,7 @@
                 "send-otp"
               ]
             },
-            "description": "Generate and send a 6-digit login OTP to customer mobile number (valid for 10 minutes)."
+            "description": "Generates a 6-digit OTP (valid 10 minutes) and sends a real DLT SMS to the customer mobile number via Saakshi Software Bulk SMS gateway (`NOVANB`). Enter a real 10-digit Indian mobile number to receive the SMS."
           },
           "response": []
         },
@@ -296,9 +296,24 @@
                 "verify-otp"
               ]
             },
-            "description": "Verify phone OTP and return JWT token + user profile. Automatically creates a customer account if phone is new and credits ₹50 if valid `referral_code` is provided."
+            "description": "Verify the 6-digit OTP received on SMS and return JWT `token` (auto-saved to `{{authToken}}`) + user profile. Automatically creates a customer account on first-time login and credits ₹50 if valid `referral_code` is provided."
           },
-          "response": []
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.token) {",
+                  "    pm.collectionVariables.set(\"authToken\", jsonData.token);",
+                  "    console.log(\"OTP authToken saved automatically!\");",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
         },
         {
           "name": "7. Forgot Password (Request Reset OTP)",
