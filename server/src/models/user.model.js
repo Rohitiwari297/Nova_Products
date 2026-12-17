@@ -38,10 +38,11 @@ export const UserModel = {
         return rows[0] || null;
     },
 
-    // 5. User ID se safe profile fields fetch karna
+    // 5. User ID se safe profile fields fetch karna (gender, dob aur profile_pic ke sath)
     findById: async (id) => {
         const [rows] = await Db_Pool.query(
-            `SELECT id, name, email, phone, city, address, address_label, profile_pic,
+            `SELECT id, name, email, phone, city, gender, DATE_FORMAT(dob, '%Y-%m-%d') AS dob,
+                    address, address_label, profile_pic,
                     role, status, wallet_balance, referral_code, created_at
              FROM users
              WHERE id = ?
@@ -59,7 +60,7 @@ export const UserModel = {
 
     // 7. Customer profile update karna (sirf allowed fields)
     updateProfile: async (userId, fields) => {
-        const allowedKeys = ["name", "email", "phone", "city", "address", "address_label", "profile_pic"];
+        const allowedKeys = ["name", "email", "phone", "city", "gender", "dob", "address", "address_label", "profile_pic"];
         const updateData = {};
 
         allowedKeys.forEach(key => {

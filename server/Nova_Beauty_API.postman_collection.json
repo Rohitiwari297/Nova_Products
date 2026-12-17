@@ -1408,7 +1408,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Priya Sharma\",\n  \"city\": \"Noida\",\n  \"address\": \"Flat 402, Sector 62, Noida\",\n  \"address_label\": \"Home\"\n}"
+              "raw": "{\n  \"name\": \"Priya Sharma\",\n  \"city\": \"Noida\",\n  \"gender\": \"Female\",\n  \"dob\": \"1998-05-15\",\n  \"profile_pic\": \"https://novabeauty.org.in/uploads/avatar.jpg\",\n  \"address\": \"Flat 402, Sector 62, Noida\",\n  \"address_label\": \"Home\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/user/profile",
@@ -1422,7 +1422,7 @@
                 "profile"
               ]
             },
-            "description": "Update customer profile fields (name, email, phone, city, address, address_label, profile_pic)."
+            "description": "Update customer profile fields including name, email, phone, city, gender (Male/Female/Other), dob (YYYY-MM-DD or DD/MM/YYYY), profile_pic (URL or base64 data URI), address, and address_label."
           },
           "response": []
         }

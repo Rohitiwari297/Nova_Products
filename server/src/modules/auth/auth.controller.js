@@ -96,6 +96,19 @@ export const register = asyncHandler(async (req, res) => {
     }
 });
 
+// Helper: JS Date ya string ko bina timezone shift ke YYYY-MM-DD me convert karna
+const formatDateOnly = (val) => {
+    if (!val) return null;
+    if (val instanceof Date) {
+        return [
+            val.getFullYear(),
+            String(val.getMonth() + 1).padStart(2, "0"),
+            String(val.getDate()).padStart(2, "0")
+        ].join("-");
+    }
+    return String(val).slice(0, 10);
+};
+
 // ==========================================
 // 2. LOGIN (Email & Password se Login)
 // ==========================================
@@ -133,7 +146,11 @@ export const login = asyncHandler(async (req, res) => {
                 phone: user.phone,
                 role: user.role,
                 city: user.city,
-                wallet_balance: user.wallet_balance
+                gender: user.gender || null,
+                dob: formatDateOnly(user.dob),
+                profile_pic: user.profile_pic || null,
+                referral_code: user.referral_code || null,
+                wallet_balance: Number(user.wallet_balance) || 0
             }
         });
     } catch (error) {
@@ -423,6 +440,9 @@ export const verifyOtp = asyncHandler(async (req, res) => {
             phone: user.phone,
             role: user.role,
             city: user.city,
+            gender: user.gender || null,
+            dob: formatDateOnly(user.dob),
+            profile_pic: user.profile_pic || null,
             referral_code: user.referral_code,
             wallet_balance: Number(user.wallet_balance) || 0
         }
