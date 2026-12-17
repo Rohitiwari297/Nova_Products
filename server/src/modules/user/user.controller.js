@@ -45,6 +45,7 @@ const normalizeDob = (rawDob) => {
 // ========================================================
 export const updateUserProfile = asyncHandler(async (req, res) => {
     const userId = req.user.id;
+    const body = req.body || {};
     const {
         name,
         email,
@@ -60,10 +61,18 @@ export const updateUserProfile = asyncHandler(async (req, res) => {
         avatar,
         photo,
         image
-    } = req.body;
+    } = body;
 
-    // Frontend aliases resolve karna (profile_pic / profile_photo / avatar / photo / image, aur dob / date_of_birth)
-    const resolvedPhoto = [profile_pic, profile_photo, avatar, photo, image].find(v => v !== undefined);
+    // Agar multipart/form-data se image file upload hui hai to uska public URL banayein
+    let uploadedPhotoUrl;
+    const uploadedFile = (Array.isArray(req.files) && req.files[0]) || req.file;
+    if (uploadedFile) {
+        uploadedPhotoUrl = `${req.protocol}://${req.get("host")}/uploads/profiles/${uploadedFile.filename}`;
+    }
+
+    // Frontend aliases resolve karna (uploaded file OR URL/base64 string, aur dob / date_of_birth)
+    const bodyPhoto = [profile_pic, profile_photo, avatar, photo, image].find(v => v !== undefined);
+    const resolvedPhoto = uploadedPhotoUrl !== undefined ? uploadedPhotoUrl : bodyPhoto;
     const resolvedDob = dob !== undefined ? dob : date_of_birth;
 
     // 1. Check karein ki kam se kam ek field update ke liye aayi ho

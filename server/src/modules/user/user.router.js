@@ -1,5 +1,6 @@
 import express from "express";
 import { verifyToken } from "../../middleware/auth.middleware.js";
+import { uploadProfilePhoto } from "../../middleware/upload.middleware.js";
 import { getUserProfile, updateUserProfile } from "./user.controller.js";
 
 const router = express.Router();
@@ -10,8 +11,11 @@ router.use(verifyToken);
 // 1. GET /api/v1/user/profile - Current user ki profile fetch karna
 router.get("/profile", getUserProfile);
 
-// 2. PUT & PATCH /api/v1/user/profile - User profile update karna
-router.put("/profile", updateUserProfile);
-router.patch("/profile", updateUserProfile);
+// 2. PUT & PATCH /api/v1/user/profile - User profile update karna (form-data image file ya JSON dono support)
+router.put("/profile", uploadProfilePhoto, updateUserProfile);
+router.patch("/profile", uploadProfilePhoto, updateUserProfile);
+
+// 3. POST /api/v1/user/profile/photo - Dedicated profile photo upload endpoint
+router.post("/profile/photo", uploadProfilePhoto, updateUserProfile);
 
 export default router;

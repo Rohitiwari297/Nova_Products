@@ -1443,15 +1443,48 @@
               {
                 "key": "Authorization",
                 "value": "Bearer {{authToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
               }
             ],
             "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Priya Sharma\",\n  \"city\": \"Noida\",\n  \"gender\": \"Female\",\n  \"dob\": \"1998-05-15\",\n  \"profile_pic\": \"https://novabeauty.org.in/uploads/avatar.jpg\",\n  \"address\": \"Flat 402, Sector 62, Noida\",\n  \"address_label\": \"Home\"\n}"
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Priya Sharma",
+                  "type": "text"
+                },
+                {
+                  "key": "city",
+                  "value": "Lucknow",
+                  "type": "text"
+                },
+                {
+                  "key": "gender",
+                  "value": "Female",
+                  "type": "text"
+                },
+                {
+                  "key": "dob",
+                  "value": "1998-05-15",
+                  "type": "text"
+                },
+                {
+                  "key": "address",
+                  "value": "Flat 402, Gomti Nagar, Lucknow",
+                  "type": "text"
+                },
+                {
+                  "key": "address_label",
+                  "value": "Home",
+                  "type": "text"
+                },
+                {
+                  "key": "profile_pic",
+                  "type": "file",
+                  "src": [],
+                  "description": "Select profile photo from gallery/computer"
+                }
+              ]
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/user/profile",
@@ -1465,7 +1498,7 @@
                 "profile"
               ]
             },
-            "description": "Update customer profile fields including name, email, phone, city, gender (Male/Female/Other), dob (YYYY-MM-DD or DD/MM/YYYY), profile_pic (URL or base64 data URI), address, and address_label."
+            "description": "Update customer profile using `form-data` (select an image file in `profile_pic` alongside name, gender, dob, city, address) OR `raw` JSON (`profile_pic` URL/Base64)."
           },
           "response": []
         }
