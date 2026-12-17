@@ -40,6 +40,11 @@
       "key": "orderId",
       "value": "PRD-988D5A",
       "type": "string"
+    },
+    {
+      "key": "referralCode",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -116,7 +121,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Priya Sharma\",\n  \"email\": \"priya.sharma@example.com\",\n  \"phone\": \"9876543210\",\n  \"password\": \"Priya@123\",\n  \"city\": \"Lucknow\"\n}"
+              "raw": "{\n  \"name\": \"Priya Sharma\",\n  \"email\": \"priya@example.com\",\n  \"phone\": \"9876543210\",\n  \"password\": \"password123\",\n  \"city\": \"Noida\",\n  \"referral_code\": \"{{referralCode}}\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/register",
@@ -130,7 +135,7 @@
                 "register"
               ]
             },
-            "description": "Register a new customer account. Returns user profile and JWT token (auto-saved in `authToken`)."
+            "description": "Register a new customer account. Pass optional `referral_code` during first-time registration to receive ₹50 referral bonus in wallet."
           },
           "response": []
         },
@@ -277,7 +282,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"phone\": \"9876543210\",\n  \"otp\": \"123456\",\n  \"name\": \"Priya Sharma\",\n  \"city\": \"Noida\"\n}"
+              "raw": "{\n  \"phone\": \"9876543210\",\n  \"otp\": \"123456\",\n  \"name\": \"Priya Sharma\",\n  \"city\": \"Noida\",\n  \"referral_code\": \"{{referralCode}}\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/auth/verify-otp",
@@ -291,7 +296,7 @@
                 "verify-otp"
               ]
             },
-            "description": "Verify phone OTP and return JWT token + user profile. Automatically creates a customer account if phone is new."
+            "description": "Verify phone OTP and return JWT token + user profile. Automatically creates a customer account if phone is new and credits ₹50 if valid `referral_code` is provided."
           },
           "response": []
         },
@@ -1700,6 +1705,80 @@
               ]
             },
             "description": "Fetch paginated wallet credit/debit transactions history for logged-in customer."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "10. Referrals & Share",
+      "item": [
+        {
+          "name": "1. Get My Referral Code & Share Link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.referral_code) {",
+                  "    pm.collectionVariables.set(\"referralCode\", jsonData.referral_code);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/referrals",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "referrals"
+              ]
+            },
+            "description": "Fetch logged-in customer unique `referral_code`, ready-to-share message & link, reward amount (₹50), and list of invited users."
+          },
+          "response": []
+        },
+        {
+          "name": "2. Validate Referral Code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"referral_code\": \"{{referralCode}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/referrals/validate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "referrals",
+                "validate"
+              ]
+            },
+            "description": "Validate a referral code on the registration screen before submitting signup."
           },
           "response": []
         }

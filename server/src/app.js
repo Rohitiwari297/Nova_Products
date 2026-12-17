@@ -12,6 +12,7 @@ import cartRouter from "./modules/cart/cart.router.js";
 import orderRouter from "./modules/order/order.router.js";
 import reviewRouter from "./modules/review/review.router.js";
 import walletRouter from "./modules/wallet/wallet.router.js";
+import referralRouter from "./modules/referral/referral.router.js";
 import { getTestimonials } from "./modules/review/review.controller.js";
 
 const app = express();
@@ -69,6 +70,9 @@ app.get("/api/v1/testimonials", getTestimonials);
 
 // Customer Wallet & Passbook Routes mount karein
 app.use("/api/v1/wallet", walletRouter);
+
+// Referral Share & Bonus Routes mount karein
+app.use("/api/v1/referrals", referralRouter);
 
 // Booking, Coupon & Appointment Routes mount karein
 app.use("/api/v1", bookingRouter);

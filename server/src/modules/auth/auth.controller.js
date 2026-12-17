@@ -1,15 +1,16 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { UserModel } from "../../models/user.model.js";
+import { ReferralModel } from "../../models/referral.model.js";
 import bcrypt from "bcryptjs";
 import { genToken } from "../../utils/genToken.js";
 import { rolesConst, userStatus } from "../../utils/constaint.js";
 
 // ==========================================
-// 1. REGISTER (Naya Customer Account Banana)
+// 1. REGISTER (Naya Customer Account Banana + Referral Bonus)
 // ==========================================
 export const register = asyncHandler(async (req, res) => {
     try {
-        const { name, email, phone, password, city } = req.body;
+        const { name, email, phone, password, city, referral_code } = req.body;
 
         // Validation
         if (!name || !email || !password || !phone) {
@@ -22,9 +23,24 @@ export const register = asyncHandler(async (req, res) => {
             return res.status(400).json({ success: false, message: "Email is already registered" });
         }
 
+        // Agar referral_code bheja gaya hai to pehle validate karein
+        let referrer = null;
+        if (referral_code && String(referral_code).trim() !== "") {
+            referrer = await ReferralModel.findReferrerByCode(referral_code);
+            if (!referrer) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid referral code"
+                });
+            }
+        }
+
         // Hash Password
         const salt = await bcrypt.genSalt(10);
         const hashedPassword = await bcrypt.hash(password, salt);
+
+        // Naye user ke liye unique REFXXXXXX code generate karein
+        const ownReferralCode = await ReferralModel.generateUniqueCode();
 
         // Save user to MySQL (role default 'customer')
         const userId = await UserModel.create({
@@ -33,18 +49,46 @@ export const register = asyncHandler(async (req, res) => {
             phone,
             password: hashedPassword,
             city: city || null,
+            referral_code: ownReferralCode,
+            referred_by: referrer ? referrer.id : null,
             role: rolesConst.CUSTOMER,
             status: userStatus.ACTIVE
         });
+
+        // Agar referral code valid tha to first-time signup ₹50 wallet bonus credit karein
+        let referralResult = { applied: false, reward_amount: 0 };
+        if (referrer) {
+            referralResult = await ReferralModel.applySignupReferral({
+                newUserId: userId,
+                newUserName: name,
+                newUserRole: rolesConst.CUSTOMER,
+                referrer
+            });
+        }
+
+        const freshUser = await UserModel.findById(userId);
 
         // JWT Token generate karein
         const token = genToken(userId, rolesConst.CUSTOMER);
 
         res.status(201).json({
             success: true,
-            message: "Registration successful",
+            message: referralResult.applied
+                ? `Registration successful! ₹${referralResult.reward_amount} referral bonus added to your wallet.`
+                : "Registration successful",
             token,
-            user: { id: userId, name, email, phone, role: rolesConst.CUSTOMER, city }
+            referral_bonus_applied: referralResult.applied,
+            referral_bonus_amount: referralResult.reward_amount,
+            user: {
+                id: userId,
+                name: freshUser?.name || name,
+                email: freshUser?.email || email,
+                phone: freshUser?.phone || phone,
+                role: rolesConst.CUSTOMER,
+                city: freshUser?.city || city || null,
+                referral_code: ownReferralCode,
+                wallet_balance: Number(freshUser?.wallet_balance) || 0
+            }
         });
     } catch (error) {
         console.error("Register Error:", error);
@@ -273,10 +317,10 @@ export const sendOtp = asyncHandler(async (req, res) => {
 
 // ==========================================
 // 8. VERIFY PHONE OTP & LOGIN (POST /api/v1/auth/verify-otp)
-// OTP verify karke existing customer ko login karta hai ya naya customer account create karta hai
+// OTP verify karke existing customer ko login karta hai ya first-time registration + ₹50 referral bonus deta hai
 // ==========================================
 export const verifyOtp = asyncHandler(async (req, res) => {
-    const { phone, otp, name, city } = req.body;
+    const { phone, otp, name, city, referral_code } = req.body;
     const cleanPhone = normalizePhone(phone);
 
     if (!cleanPhone || !otp) {
@@ -295,38 +339,82 @@ export const verifyOtp = asyncHandler(async (req, res) => {
         });
     }
 
-    // 2. OTP ko verified mark karna taaki dubara reuse na ho sake
-    await UserModel.markPhoneOtpVerified(otpRecord.id);
-
-    // 3. Phone se existing user check karna; na milne par auto-register karna
+    // 2. Phone se existing user check karna; na milne par first-time registration flow chalega
     let user = await UserModel.findByPhone(cleanPhone);
     let isNewUser = false;
+    let referralResult = { applied: false, reward_amount: 0 };
 
     if (!user) {
         isNewUser = true;
+
+        // First-time registration ke time agar referral_code diya gaya hai to pehle validate karein
+        let referrer = null;
+        if (referral_code && String(referral_code).trim() !== "") {
+            referrer = await ReferralModel.findReferrerByCode(referral_code);
+            if (!referrer) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid referral code"
+                });
+            }
+        }
+
+        // OTP ko verified mark karna ab safe hai
+        await UserModel.markPhoneOtpVerified(otpRecord.id);
+
         const salt = await bcrypt.genSalt(10);
         const randomHash = await bcrypt.hash(`otp_${cleanPhone}_${Date.now()}`, salt);
+        const ownReferralCode = await ReferralModel.generateUniqueCode();
+        const displayName = name ? String(name).trim() : `Nova User ${cleanPhone.slice(-4)}`;
 
         const newUserId = await UserModel.create({
-            name: name ? String(name).trim() : `Nova User ${cleanPhone.slice(-4)}`,
+            name: displayName,
             email: null,
             phone: cleanPhone,
             password: randomHash,
             city: city || null,
+            referral_code: ownReferralCode,
+            referred_by: referrer ? referrer.id : null,
             role: rolesConst.CUSTOMER,
             status: userStatus.ACTIVE
         });
 
+        // Agar valid referral code use hua to first-time registration par ₹50 bonus credit karein
+        if (referrer) {
+            referralResult = await ReferralModel.applySignupReferral({
+                newUserId,
+                newUserName: displayName,
+                newUserRole: rolesConst.CUSTOMER,
+                referrer
+            });
+        }
+
         user = await UserModel.findById(newUserId);
+    } else {
+        // Existing user OTP login
+        await UserModel.markPhoneOtpVerified(otpRecord.id);
+        if (!user.referral_code) {
+            const ensured = await ReferralModel.ensureUserReferralCode(user.id);
+            if (ensured) user.referral_code = ensured.referral_code;
+        }
     }
 
-    // 4. JWT Token generate karna
+    // 3. JWT Token generate karna
     const token = genToken(user.id, user.role || rolesConst.CUSTOMER);
+
+    let msg = "OTP login successful";
+    if (isNewUser) {
+        msg = referralResult.applied
+            ? `Account created & ₹${referralResult.reward_amount} referral bonus credited to your wallet!`
+            : "Account created & logged in via OTP successfully";
+    }
 
     res.json({
         success: true,
-        message: isNewUser ? "Account created & logged in via OTP successfully" : "OTP login successful",
+        message: msg,
         is_new_user: isNewUser,
+        referral_bonus_applied: referralResult.applied,
+        referral_bonus_amount: referralResult.reward_amount,
         token,
         user: {
             id: user.id,
@@ -335,7 +423,8 @@ export const verifyOtp = asyncHandler(async (req, res) => {
             phone: user.phone,
             role: user.role,
             city: user.city,
-            wallet_balance: user.wallet_balance
+            referral_code: user.referral_code,
+            wallet_balance: Number(user.wallet_balance) || 0
         }
     });
 });
