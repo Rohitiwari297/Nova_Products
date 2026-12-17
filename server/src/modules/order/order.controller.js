@@ -2,6 +2,7 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 import { OrderModel } from "../../models/order.model.js";
 import { AddressModel } from "../../models/address.model.js";
 import { UserModel } from "../../models/user.model.js";
+import { CatalogModel } from "../../models/catalog.model.js";
 
 // ========================================================
 // 1. PLACE PRODUCT ORDER (POST /api/v1/orders)
@@ -31,8 +32,9 @@ export const placeProductOrder = asyncHandler(async (req, res) => {
         });
     }
 
-    // 2. Delivery address resolve karna (pehle saved address_id check karein, warna body address use karein)
+    // 2. Delivery address & city resolve karna (pehle saved address_id check karein, warna body address use karein)
     let finalAddress = customAddress ? String(customAddress).trim() : "";
+    let deliveryCity = customCity ? String(customCity).trim() : "";
 
     if (address_id) {
         const savedAddr = await AddressModel.findByIdAndUserId(address_id, userId);
@@ -42,11 +44,12 @@ export const placeProductOrder = asyncHandler(async (req, res) => {
                 message: "Selected delivery address not found"
             });
         }
+        deliveryCity = savedAddr.city || deliveryCity;
         finalAddress = savedAddr.city
             ? `${savedAddr.full_address}, ${savedAddr.city}`
             : savedAddr.full_address;
-    } else if (finalAddress && customCity) {
-        finalAddress = `${finalAddress}, ${customCity}`;
+    } else if (finalAddress && deliveryCity) {
+        finalAddress = `${finalAddress}, ${deliveryCity}`;
     }
 
     if (!finalAddress) {
@@ -54,6 +57,19 @@ export const placeProductOrder = asyncHandler(async (req, res) => {
             success: false,
             message: "Delivery address (or valid address_id) is required"
         });
+    }
+
+    // Operational city availability check (agar deliveryCity di gayi hai to active cities me check karein)
+    if (deliveryCity) {
+        const cityCheck = await CatalogModel.checkCityAvailability(deliveryCity);
+        if (!cityCheck.isAvailable) {
+            return res.status(400).json({
+                success: false,
+                service_available: false,
+                message: `Coming soon! Product delivery is not available in '${deliveryCity}' yet.`,
+                available_cities: cityCheck.availableCities
+            });
+        }
     }
 
     // 3. Order items determine karna (products/items array ya user_cart se auto-pickup)

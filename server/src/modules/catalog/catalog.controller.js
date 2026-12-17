@@ -16,6 +16,38 @@ export const getCities = asyncHandler(async (req, res) => {
     }
 });
 
+// 1b. Check if service/delivery is available in a specific city (GET /api/v1/cities/check?city=...)
+export const checkCityAvailability = asyncHandler(async (req, res) => {
+    const { city } = req.query;
+
+    if (!city || !String(city).trim()) {
+        return res.status(400).json({
+            success: false,
+            message: "city query parameter is required"
+        });
+    }
+
+    const result = await CatalogModel.checkCityAvailability(city);
+
+    if (!result.isAvailable) {
+        return res.json({
+            success: true,
+            service_available: false,
+            city: String(city).trim(),
+            message: `Coming soon! We are not available in '${String(city).trim()}' yet.`,
+            available_cities: result.availableCities
+        });
+    }
+
+    res.json({
+        success: true,
+        service_available: true,
+        city: result.matchedCity,
+        message: `Services & products are available in ${result.matchedCity}!`,
+        available_cities: result.availableCities
+    });
+});
+
 // 2. Get homepage promotional banners
 export const getBanners = asyncHandler(async (req, res) => {
     try {

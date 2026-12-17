@@ -2,6 +2,7 @@ import { asyncHandler } from "../../utils/asyncHandler.js";
 import { BookingModel } from "../../models/booking.model.js";
 import { AddressModel } from "../../models/address.model.js";
 import { UserModel } from "../../models/user.model.js";
+import { CatalogModel } from "../../models/catalog.model.js";
 import { Db_Pool } from "../../config/db_conn.js";
 
 // Master Slots List (09:00 AM se 06:30 PM tak, 30 min interval)
@@ -40,9 +41,21 @@ export const getAvailableSlots = asyncHandler(async (req, res) => {
         });
     }
 
+    // Operational city availability check (active cities table me hai ya nahi)
+    const cityCheck = await CatalogModel.checkCityAvailability(city);
+    if (!cityCheck.isAvailable) {
+        return res.status(400).json({
+            success: false,
+            service_available: false,
+            message: `Coming soon! Services are not available in '${String(city).trim()}' yet.`,
+            available_cities: cityCheck.availableCities
+        });
+    }
+    const canonicalCity = cityCheck.matchedCity;
+
     // 1. Get capacity & booked slots
-    const maxCapacity = await BookingModel.getCityBeauticiansCount(city);
-    const bookedRows = await BookingModel.getBookedSlotsCount(date, city);
+    const maxCapacity = await BookingModel.getCityBeauticiansCount(canonicalCity);
+    const bookedRows = await BookingModel.getBookedSlotsCount(date, canonicalCity);
 
     const bookedMap = {};
     bookedRows.forEach(row => {
@@ -304,6 +317,18 @@ export const createAppointment = asyncHandler(async (req, res) => {
             message: "Doorstep address and city are required. Please select or add an address."
         });
     }
+
+    // Operational city availability check (non-operational city par Coming Soon message return karega)
+    const cityCheck = await CatalogModel.checkCityAvailability(finalCity);
+    if (!cityCheck.isAvailable) {
+        return res.status(400).json({
+            success: false,
+            service_available: false,
+            message: `Coming soon! This service is not available in '${String(finalCity).trim()}' yet.`,
+            available_cities: cityCheck.availableCities
+        });
+    }
+    finalCity = cityCheck.matchedCity;
 
     // 4. Calculate Services Total & Names (duplicate service_id merge karke clean list banana)
     const mergedServiceMap = new Map();

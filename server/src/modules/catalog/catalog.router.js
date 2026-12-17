@@ -1,6 +1,7 @@
 import express from "express";
 import {
     getCities,
+    checkCityAvailability,
     getBanners,
     getCategories,
     getServices,
@@ -11,6 +12,9 @@ const router = express.Router();
 
 // 1. Operational Cities
 router.get("/cities", getCities);
+
+// 1b. Check City Availability (Coming soon check)
+router.get("/cities/check", checkCityAvailability);
 
 // 2. Promotional Banners
 router.get("/banners", getBanners);

@@ -9,6 +9,19 @@ export const CatalogModel = {
         return rows;
     },
 
+    // 1b. Check karein ki di gayi city active operational cities me hai ya nahi
+    checkCityAvailability: async (cityName) => {
+        const cities = await CatalogModel.getCities();
+        const cleanInput = String(cityName || "").trim().toLowerCase();
+        const matched = cities.find(c => String(c.name || "").trim().toLowerCase() === cleanInput);
+
+        return {
+            isAvailable: Boolean(matched),
+            matchedCity: matched ? matched.name : null,
+            availableCities: cities.map(c => c.name)
+        };
+    },
+
     // 2. Get active promotional banners
     getBanners: async (city) => {
         let query = "SELECT id, image, title, link, sort_order FROM banners WHERE status = 'active'";

@@ -401,6 +401,34 @@
           "response": []
         },
         {
+          "name": "1b. Check City Availability (Coming Soon Check)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/cities/check?city=Noida",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "cities",
+                "check"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "Noida",
+                  "description": "City name to check availability (e.g., Lucknow, Bhind, Noida)"
+                }
+              ]
+            },
+            "description": "Check if services & product delivery are active in the given city; returns `service_available: false` with a Coming Soon message and `available_cities` list if unavailable."
+          },
+          "response": []
+        },
+        {
           "name": "2. Get Promotional Banners",
           "request": {
             "method": "GET",
@@ -692,7 +720,7 @@
                 }
               ]
             },
-            "description": "Check available beautician time slots for chosen date and city."
+            "description": "Check available slots for a date & operational city. Returns Coming Soon (400) if city is not in active operational cities."
           },
           "response": []
         },
@@ -804,7 +832,7 @@
                 "appointments"
               ]
             },
-            "description": "Create a new doorstep salon appointment. Generates unique booking ID (`ORD-XXXXXX`) and 6-digit service OTP. Auto-saves `booking_id` to `{{bookingId}}`."
+            "description": "Book a new service appointment in an operational city. Non-operational cities return Coming Soon with `available_cities`."
           },
           "response": []
         },
@@ -1263,7 +1291,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"address\": \"House No 42, Sector 18\",\n  \"city\": \"Noida\",\n  \"phone\": \"9876543210\",\n  \"payment_method\": \"Cash on Delivery\"\n}"
+              "raw": "{\n  \"address\": \"Flat 402, Gomti Nagar\",\n  \"city\": \"Lucknow\",\n  \"phone\": \"9876543210\",\n  \"payment_method\": \"Cash on Delivery\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/orders",
@@ -1276,7 +1304,7 @@
                 "orders"
               ]
             },
-            "description": "Place a product order directly from the logged-in user's cart product items (omit products array) and automatically clear ordered products from cart."
+            "description": "Place a product order directly from the logged-in user's cart product items. Validates operational city and automatically clears ordered products from cart."
           },
           "response": []
         },
