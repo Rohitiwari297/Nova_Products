@@ -386,6 +386,45 @@
       "name": "2. Discovery & Catalog (Live)",
       "item": [
         {
+          "name": "0. Get Home Screen Data (Categories, Banners, 2 Services/Cat, Nearby)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}",
+                "description": "Optional: include to receive unread_notifications_count & cart_count badges",
+                "disabled": true
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/home?city=Lucknow&type=service",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "home"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "Lucknow",
+                  "description": "Operational city for banners, nearby services & beautician count"
+                },
+                {
+                  "key": "type",
+                  "value": "service",
+                  "description": "Home section type (default: service)"
+                }
+              ]
+            },
+            "description": "Unified Home Screen API returning `service_categories`, `banners` (`top`, `middle`, `bottom` with `redirect` object), `category_services` (2 services per category), `nearby_services`, and optional `header_badges`."
+          },
+          "response": []
+        },
+        {
           "name": "1. Get Operational Cities",
           "request": {
             "method": "GET",
@@ -697,7 +736,7 @@
       "name": "4. Bookings & Appointments (Live)",
       "item": [
         {
-          "name": "1. Check Available Time Slots",
+          "name": "1. Check Available Time Slots (1-Hour Slots)",
           "request": {
             "method": "GET",
             "header": [],
@@ -725,7 +764,7 @@
                 }
               ]
             },
-            "description": "Check available slots for a date & operational city. Returns Coming Soon (400) if city is not in active operational cities."
+            "description": "Check available 1-hour time slots (`09:00 AM - 10:00 AM`, ..., `06:00 PM - 07:00 PM`) for a date & operational city."
           },
           "response": []
         },
@@ -1001,6 +1040,33 @@
               ]
             },
             "description": "Add or remove a service in an existing editable appointment (`action`: \"add\" or \"remove\"). Automatically recalculates subtotal, coupon discount, and total amount."
+          },
+          "response": []
+        },
+        {
+          "name": "9. Get Appointment Bill & Invoice (PDF Data)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/appointments/{{bookingId}}/invoice",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "appointments",
+                "{{bookingId}}",
+                "invoice"
+              ]
+            },
+            "description": "Fetch itemized Bill & Invoice JSON (`invoice_number`, `invoice_date`, `bill_to`, `payment_method`, `items` with qty/price/total, and `summary` matching the PDF invoice). Alias: `/bill`."
           },
           "response": []
         }
@@ -1406,6 +1472,33 @@
               ]
             },
             "description": "Get full invoice and status details for a single product order."
+          },
+          "response": []
+        },
+        {
+          "name": "6. Get Product Order Bill & Invoice",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{orderId}}/invoice",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{orderId}}",
+                "invoice"
+              ]
+            },
+            "description": "Fetch itemized Bill & Invoice JSON for a retail product order (`INV-PRD-XXXXXX`). Alias: `/bill`."
           },
           "response": []
         }

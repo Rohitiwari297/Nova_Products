@@ -4,7 +4,8 @@ import {
     placeProductOrder,
     getProductOrders,
     trackProductOrder,
-    getProductOrderById
+    getProductOrderById,
+    getProductOrderInvoice
 } from "./order.controller.js";
 import { addReview } from "../review/review.controller.js";
 
@@ -27,5 +28,9 @@ router.get("/:id", getProductOrderById);
 
 // 5. POST /api/v1/orders/:id/rate - Delivered product order ko rating & review dena
 router.post("/:id/rate", addReview);
+
+// 6. GET /api/v1/orders/:id/invoice & /bill - Product order ka itemized PDF invoice JSON
+router.get("/:id/invoice", getProductOrderInvoice);
+router.get("/:id/bill", getProductOrderInvoice);
 
 export default router;

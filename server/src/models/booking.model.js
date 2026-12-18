@@ -11,15 +11,15 @@ export const BookingModel = {
         return rows[0]?.count || 3;
     },
 
-    // 2. Get booked slots for a specific date and city
+    // 2. Get booked slots for a specific date and city (grouped by hour for 1-hour slots)
     getBookedSlotsCount: async (date, city) => {
         const [rows] = await Db_Pool.query(
-            `SELECT booking_time, COUNT(*) as booked_count 
+            `SELECT HOUR(booking_time) as slot_hour, COUNT(*) as booked_count 
              FROM appointments 
              WHERE booking_date = ? 
-               AND city = ? 
+               AND LOWER(TRIM(city)) = LOWER(TRIM(?)) 
                AND status != 'cancelled'
-             GROUP BY booking_time`,
+             GROUP BY HOUR(booking_time)`,
             [date, city]
         );
         return rows;
@@ -126,11 +126,13 @@ export const BookingModel = {
 
         const [rows] = await Db_Pool.query(
             `SELECT a.*, 
+                    u.email as customer_email,
                     b.name as beautician_name, 
                     b.phone as beautician_phone, 
                     b.rating as beautician_rating, 
                     b.profile_pic as beautician_image
              FROM appointments a
+             LEFT JOIN users u ON a.user_id = u.id
              LEFT JOIN users b ON a.beautician_id = b.id
              WHERE ${whereClause}
              LIMIT 1`,

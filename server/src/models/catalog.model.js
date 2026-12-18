@@ -22,9 +22,9 @@ export const CatalogModel = {
         };
     },
 
-    // 2. Get active promotional banners
+    // 2. Get active promotional banners (with position & redirect support)
     getBanners: async (city) => {
-        let query = "SELECT id, image, title, link, sort_order FROM banners WHERE status = 'active'";
+        let query = "SELECT id, image, title, link, position, redirect_type, redirect_id, sort_order FROM banners WHERE status = 'active'";
         const params = [];
 
         if (city) {
@@ -34,7 +34,147 @@ export const CatalogModel = {
 
         query += " ORDER BY sort_order ASC, id DESC";
         const [rows] = await Db_Pool.query(query, params);
-        return rows;
+        return rows.map(b => {
+            const pos = ["top", "middle", "bottom"].includes((b.position || "").toLowerCase())
+                ? b.position.toLowerCase()
+                : "top";
+            const link = b.link || null;
+            const redirType = b.redirect_type || (link && /^https?:\/\//i.test(link) ? "external" : "screen");
+            return {
+                id: b.id,
+                title: b.title || "",
+                image: b.image,
+                position: pos,
+                sort_order: b.sort_order || 0,
+                link,
+                redirect: {
+                    type: redirType,
+                    target_id: b.redirect_id || null,
+                    url: link
+                }
+            };
+        });
+    },
+
+    // 2b. Home Screen Unified Data (Categories, Top/Middle/Bottom Banners with redirect, 2 Services per Category, Nearby Services)
+    getHomeData: async ({ city, type = "service", userId = null }) => {
+        // 1. Operational city availability check
+        let cityCheck = null;
+        let activeCity = city ? String(city).trim() : null;
+        if (activeCity) {
+            cityCheck = await CatalogModel.checkCityAvailability(activeCity);
+            if (cityCheck.matchedCity) activeCity = cityCheck.matchedCity;
+        }
+
+        // 2. Banners grouped by top, middle, bottom (each with redirect)
+        const allBanners = await CatalogModel.getBanners(activeCity);
+        const groupedBanners = {
+            top: allBanners.filter(b => b.position === "top"),
+            middle: allBanners.filter(b => b.position === "middle"),
+            bottom: allBanners.filter(b => b.position === "bottom"),
+            all: allBanners
+        };
+
+        // 3. Service Categories
+        const categories = await CatalogModel.getCategories(activeCity);
+
+        // 4. All active services fetch karke har category ke top 2 services group karein
+        const [allServices] = await Db_Pool.query(
+            `SELECT id, name, price, duration, category, about, image, offer_percentage, offer_text, gst_percentage
+             FROM services
+             WHERE status = 'active'
+             ORDER BY id ASC`
+        );
+
+        const servicesByCat = {};
+        allServices.forEach(s => {
+            const catKey = String(s.category || "").trim().toUpperCase();
+            if (!servicesByCat[catKey]) servicesByCat[catKey] = [];
+            if (servicesByCat[catKey].length < 2) {
+                servicesByCat[catKey].push({
+                    id: s.id,
+                    name: String(s.name || "").replace(/\s+/g, " ").trim(),
+                    price: Number(s.price) || 0,
+                    duration: s.duration || null,
+                    category: s.category,
+                    image: s.image || null,
+                    offer_percentage: Number(s.offer_percentage) || 0,
+                    offer_text: s.offer_text || null
+                });
+            }
+        });
+
+        // 2 Services with Category Name
+        const categoryServices = categories
+            .map(cat => {
+                const catKey = String(cat.name || "").trim().toUpperCase();
+                return {
+                    category_id: cat.id,
+                    category_name: cat.name,
+                    category_image: cat.image || null,
+                    services: servicesByCat[catKey] || []
+                };
+            })
+            .filter(section => section.services.length > 0);
+
+        // 5. Nearby Services & City Beautician Availability
+        let nearbyBeauticiansCount = 0;
+        if (activeCity) {
+            const [bRows] = await Db_Pool.query(
+                "SELECT COUNT(*) AS cnt FROM users WHERE role = 'beautician' AND LOWER(TRIM(city)) = LOWER(TRIM(?)) AND status = 'active'",
+                [activeCity]
+            );
+            nearbyBeauticiansCount = Number(bRows[0]?.cnt) || 0;
+        }
+
+        // Popular / Nearby services (top 10 across categories)
+        const nearbyServices = allServices.slice(0, 10).map(s => ({
+            id: s.id,
+            name: String(s.name || "").replace(/\s+/g, " ").trim(),
+            price: Number(s.price) || 0,
+            duration: s.duration || null,
+            category: s.category,
+            image: s.image || null,
+            offer_percentage: Number(s.offer_percentage) || 0,
+            offer_text: s.offer_text || null,
+            available_in_city: cityCheck ? cityCheck.isAvailable : true
+        }));
+
+        // 6. Optional header badges (unread notifications & cart items) agar user logged-in hai
+        let unreadNotifications = 0;
+        let cartCount = 0;
+        if (userId) {
+            const [nRows] = await Db_Pool.query(
+                "SELECT COUNT(*) AS cnt FROM notifications WHERE user_id = ? AND is_read = 0",
+                [userId]
+            );
+            const [cRows] = await Db_Pool.query(
+                "SELECT COALESCE(SUM(quantity), 0) AS cnt FROM user_cart WHERE user_id = ?",
+                [userId]
+            );
+            unreadNotifications = Number(nRows[0]?.cnt) || 0;
+            cartCount = Number(cRows[0]?.cnt) || 0;
+        }
+
+        return {
+            type,
+            location: {
+                city: activeCity,
+                service_available: cityCheck ? cityCheck.isAvailable : true,
+                nearby_beauticians_count: nearbyBeauticiansCount,
+                message: cityCheck && !cityCheck.isAvailable
+                    ? `Coming soon! We are not available in '${city}' yet.`
+                    : null
+            },
+            header_badges: {
+                unread_notifications_count: unreadNotifications,
+                cart_count: cartCount
+            },
+            service_categories: categories,
+            banners: groupedBanners,
+            category_services: categoryServices,
+            nearby_services: nearbyServices
+        };
     },
 
     // 3. Get active categories

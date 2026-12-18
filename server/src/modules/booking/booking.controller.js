@@ -6,27 +6,55 @@ import { CatalogModel } from "../../models/catalog.model.js";
 import { sendPushToUser } from "../../utils/firebasePush.js";
 import { Db_Pool } from "../../config/db_conn.js";
 
-// Master Slots List (09:00 AM se 06:30 PM tak, 30 min interval)
+// Master Slots List (1-Hour Interval: 09:00 AM se 06:00 PM start tak, i.e., 09:00 AM - 07:00 PM)
 const MASTER_SLOTS = [
-    "09:00:00", "09:30:00",
-    "10:00:00", "10:30:00",
-    "11:00:00", "11:30:00",
-    "12:00:00", "12:30:00",
-    "13:00:00", "13:30:00",
-    "14:00:00", "14:30:00",
-    "15:00:00", "15:30:00",
-    "16:00:00", "16:30:00",
-    "17:00:00", "17:30:00",
-    "18:00:00", "18:30:00"
+    "09:00:00",
+    "10:00:00",
+    "11:00:00",
+    "12:00:00",
+    "13:00:00",
+    "14:00:00",
+    "15:00:00",
+    "16:00:00",
+    "17:00:00",
+    "18:00:00"
 ];
 
-// Helper: 24hr string ("14:30:00") -> 12hr display ("02:30 PM")
+// Helper: 24hr string ("14:00:00") -> 12hr display ("02:00 PM")
 const formatDisplayTime = (timeStr) => {
     const [hours, minutes] = timeStr.split(":");
     let h = parseInt(hours, 10);
     const ampm = h >= 12 ? "PM" : "AM";
     h = h % 12 || 12;
     return `${h.toString().padStart(2, "0")}:${minutes} ${ampm}`;
+};
+
+// Helper: Current date & time in IST (Asia/Kolkata)
+const getCurrentISTInfo = () => {
+    const now = new Date();
+    const istOffsetMs = 5.5 * 60 * 60 * 1000;
+    const istDate = new Date(now.getTime() + istOffsetMs);
+    return {
+        todayStr: istDate.toISOString().split("T")[0],
+        currentHour: istDate.getUTCHours(),
+        currentMinute: istDate.getUTCMinutes()
+    };
+};
+
+// Helper: Date ko invoice PDF format me convert karna (e.g. "15 Dec 2026, 05:34 pm")
+export const formatInvoiceDate = (dateVal) => {
+    if (!dateVal) return "";
+    const d = new Date(dateVal);
+    if (isNaN(d.getTime())) return String(dateVal);
+    return d.toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true
+    });
 };
 
 // ========================================================
@@ -54,26 +82,24 @@ export const getAvailableSlots = asyncHandler(async (req, res) => {
     }
     const canonicalCity = cityCheck.matchedCity;
 
-    // 1. Get capacity & booked slots
+    // 1. Get capacity & booked slots (grouped by hour for 1-hour time slots)
     const maxCapacity = await BookingModel.getCityBeauticiansCount(canonicalCity);
     const bookedRows = await BookingModel.getBookedSlotsCount(date, canonicalCity);
 
-    const bookedMap = {};
+    const bookedByHour = {};
     bookedRows.forEach(row => {
-        bookedMap[row.booking_time] = row.booked_count;
+        bookedByHour[Number(row.slot_hour)] = row.booked_count;
     });
 
-    // 2. Check if date is Today (disable past hours)
-    const now = new Date();
-    const todayStr = now.toISOString().split("T")[0];
+    // 2. Check if date is Today in IST (disable past hours)
+    const { todayStr, currentHour } = getCurrentISTInfo();
     const isToday = todayStr === date;
-    const currentHour = now.getHours();
-    const currentMinute = now.getMinutes();
 
-    // 3. Map master slots
+    // 3. Map 1-hour master slots
     const slots = MASTER_SLOTS.map(timeStr => {
-        const [slotHour, slotMin] = timeStr.split(":").map(Number);
-        const bookedCount = bookedMap[timeStr] || 0;
+        const [slotHour] = timeStr.split(":").map(Number);
+        const endHourStr = `${String(slotHour + 1).padStart(2, "0")}:00:00`;
+        const bookedCount = bookedByHour[slotHour] || 0;
 
         let isAvailable = true;
         let reason = "Available";
@@ -84,17 +110,21 @@ export const getAvailableSlots = asyncHandler(async (req, res) => {
             reason = "Fully booked";
         }
 
-        // Past time check for today
-        if (isToday) {
-            if (slotHour < currentHour || (slotHour === currentHour && slotMin <= currentMinute)) {
-                isAvailable = false;
-                reason = "Time passed";
-            }
+        // Past time check for today (agar current hour already start ho chuka ya guzar gaya ho)
+        if (isToday && slotHour <= currentHour) {
+            isAvailable = false;
+            reason = "Time passed";
         }
+
+        const displayStart = formatDisplayTime(timeStr);
+        const displayEnd = formatDisplayTime(endHourStr);
 
         return {
             time: timeStr,
-            display_time: formatDisplayTime(timeStr),
+            end_time: endHourStr,
+            slot_duration_minutes: 60,
+            display_time: displayStart,
+            display_range: `${displayStart} - ${displayEnd}`,
             is_available: isAvailable,
             reason
         };
@@ -103,7 +133,8 @@ export const getAvailableSlots = asyncHandler(async (req, res) => {
     res.json({
         success: true,
         date,
-        city,
+        city: canonicalCity,
+        slot_duration_minutes: 60,
         total_slots: slots.length,
         available_slots_count: slots.filter(s => s.is_available).length,
         slots
@@ -1040,6 +1071,130 @@ export const updateBookedAppointmentServices = asyncHandler(async (req, res) => 
             coupon_code: appliedCoupon,
             coupon_discount: newCouponDiscount,
             total_amount: newFinalAmount
+        }
+    });
+});
+
+// ========================================================
+// 9. GET APPOINTMENT BILL & INVOICE (GET /api/v1/appointments/:bookingId/invoice & /bill)
+// PDF Invoice format ke hisaab se poora itemized bill JSON return karta hai
+// ========================================================
+export const getAppointmentInvoice = asyncHandler(async (req, res) => {
+    const userId = req.user.id;
+    const { bookingId } = req.params;
+
+    const appointment = await BookingModel.getAppointmentDetails(bookingId, userId);
+    if (!appointment) {
+        return res.status(404).json({
+            success: false,
+            message: `Appointment with ID ${bookingId} not found`
+        });
+    }
+
+    // Services ko hydrate karke PDF table rows (description, qty, price, total) banana
+    const idsToLookup = [];
+    const namesToLookup = [];
+
+    if (appointment.services_json) {
+        try {
+            const parsed = JSON.parse(appointment.services_json);
+            if (Array.isArray(parsed)) {
+                parsed.forEach(item => {
+                    if (item.image === undefined || item.price === undefined) {
+                        if (item.service_id) idsToLookup.push(item.service_id);
+                        else if (item.name) namesToLookup.push(item.name);
+                    }
+                });
+            }
+        } catch {
+            // fallback below
+        }
+    } else if (appointment.service_name) {
+        parseBookedServices(appointment.service_name).forEach(p => namesToLookup.push(p.name));
+    }
+
+    const idLookupMap = {};
+    const nameLookupMap = {};
+    if (idsToLookup.length > 0 || namesToLookup.length > 0) {
+        const lookupServices = await BookingModel.findActiveServicesByNamesOrId(
+            [...new Set(idsToLookup)],
+            [...new Set(namesToLookup)]
+        );
+        lookupServices.forEach(s => {
+            idLookupMap[s.id] = s;
+            nameLookupMap[normalizeServiceName(s.name).toLowerCase()] = s;
+        });
+    }
+
+    const hydratedServices = extractAppointmentServices(appointment, idLookupMap, nameLookupMap);
+
+    const items = hydratedServices.map(s => {
+        const qty = Number(s.quantity) || 1;
+        const unitPrice = Number(s.price) || 0;
+        return {
+            service_id: s.service_id || null,
+            description: s.name,
+            qty,
+            price: unitPrice,
+            total: Math.round(unitPrice * qty * 100) / 100
+        };
+    });
+
+    // Additional charges (agar booking me extra charges add hue ho)
+    let additionalCharges = [];
+    if (appointment.additional_charges_details) {
+        try {
+            const parsed = JSON.parse(appointment.additional_charges_details);
+            if (Array.isArray(parsed)) additionalCharges = parsed;
+        } catch {
+            additionalCharges = [];
+        }
+    }
+
+    const subtotal = Number(appointment.subtotal) || items.reduce((sum, i) => sum + i.total, 0);
+    const gstPercentage = Number(appointment.gst_percentage) || 0;
+    const gstAmount = Number(appointment.gst_amount) || 0;
+    const couponDiscount = Number(appointment.coupon_discount) || 0;
+    const extraPrice = Number(appointment.extra_price) || 0;
+    const additionalChargesTotal = Number(appointment.additional_charges_total) || 0;
+    const total = Number(appointment.amount) || Math.max(0, subtotal + gstAmount + extraPrice + additionalChargesTotal - couponDiscount);
+
+    res.json({
+        success: true,
+        invoice: {
+            company: {
+                name: "NOVA BEAUTY",
+                tagline: "SALON FEEL AT HOME",
+                footer_note: "Thank you for choosing Nova Beauty Salon. This is a computer-generated invoice."
+            },
+            invoice_number: `INV-${appointment.booking_id}`,
+            invoice_date: formatInvoiceDate(appointment.created_at),
+            invoice_date_iso: appointment.created_at,
+            appointment_id: appointment.booking_id,
+            booking_date: appointment.booking_date ? new Date(appointment.booking_date).toISOString().split("T")[0] : null,
+            booking_time: appointment.booking_time ? formatDisplayTime(appointment.booking_time) : null,
+            status: String(appointment.status || "pending").toUpperCase(),
+            raw_status: appointment.status || "pending",
+            bill_to: {
+                name: appointment.customer_name || "Customer",
+                address: appointment.address || "",
+                city: appointment.city || "",
+                phone: appointment.customer_phone || "",
+                email: appointment.customer_email || "N/A"
+            },
+            payment_method: appointment.payment_method || "Cash on Delivery",
+            items,
+            additional_charges: additionalCharges,
+            summary: {
+                subtotal: Math.round(subtotal * 100) / 100,
+                gst_percentage: gstPercentage,
+                gst_amount: Math.round(gstAmount * 100) / 100,
+                coupon_code: appointment.coupon_code || "",
+                coupon_discount: Math.round(couponDiscount * 100) / 100,
+                extra_price: Math.round(extraPrice * 100) / 100,
+                additional_charges_total: Math.round(additionalChargesTotal * 100) / 100,
+                total: Math.round(total * 100) / 100
+            }
         }
     });
 });

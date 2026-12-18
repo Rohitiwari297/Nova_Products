@@ -9,7 +9,8 @@ import {
     getAppointmentDetails,
     cancelAppointment,
     rescheduleAppointment,
-    updateBookedAppointmentServices
+    updateBookedAppointmentServices,
+    getAppointmentInvoice
 } from "./booking.controller.js";
 import { addReview } from "../review/review.controller.js";
 
@@ -44,5 +45,9 @@ router.patch("/appointments/:bookingId/services", verifyToken, updateBookedAppoi
 
 // 9. POST /api/v1/appointments/:bookingId/rate (Submit rating & review for completed appointment)
 router.post("/appointments/:bookingId/rate", verifyToken, addReview);
+
+// 10. GET /api/v1/appointments/:bookingId/invoice & /bill (PDF format Invoice / Bill JSON)
+router.get("/appointments/:bookingId/invoice", verifyToken, getAppointmentInvoice);
+router.get("/appointments/:bookingId/bill", verifyToken, getAppointmentInvoice);
 
 export default router;

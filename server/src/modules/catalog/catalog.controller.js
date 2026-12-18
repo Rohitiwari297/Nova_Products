@@ -1,5 +1,33 @@
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { CatalogModel } from "../../models/catalog.model.js";
+import jwt from "jsonwebtoken";
+
+// ========================================================
+// 0. HOME SCREEN API (GET /api/v1/home)
+// Snapshot ke hisaab se: Service Categories, Banners (top/middle/bottom with redirect), 2 Services per Category, Nearby Services
+// ========================================================
+export const getHomeScreen = asyncHandler(async (req, res) => {
+    const { city, type = "service" } = req.query;
+
+    // Optional Bearer token decode karein taaki header ke notification & cart badge counts aa sakein
+    let userId = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+        try {
+            const decoded = jwt.verify(authHeader.split(" ")[1], process.env.JWT_SECRET);
+            userId = decoded?.id || null;
+        } catch {
+            userId = null;
+        }
+    }
+
+    const homeData = await CatalogModel.getHomeData({ city, type, userId });
+
+    res.json({
+        success: true,
+        ...homeData
+    });
+});
 
 // 1. Get operational cities
 export const getCities = asyncHandler(async (req, res) => {

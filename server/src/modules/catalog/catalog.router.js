@@ -1,5 +1,6 @@
 import express from "express";
 import {
+    getHomeScreen,
     getCities,
     checkCityAvailability,
     getBanners,
@@ -9,6 +10,9 @@ import {
 } from "./catalog.controller.js";
 
 const router = express.Router();
+
+// 0. Home Screen Unified API (Categories, Top/Middle/Bottom Banners, 2 Services per Category, Nearby Services)
+router.get("/home", getHomeScreen);
 
 // 1. Operational Cities
 router.get("/cities", getCities);

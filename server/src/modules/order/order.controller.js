@@ -194,3 +194,76 @@ export const getProductOrderById = asyncHandler(async (req, res) => {
         order: orderData
     });
 });
+
+// ========================================================
+// 5. GET PRODUCT ORDER BILL / INVOICE (GET /api/v1/orders/:id/invoice)
+// Product Order ka invoice response PDF format ke hisaab se return karta hai
+// ========================================================
+export const getProductOrderInvoice = asyncHandler(async (req, res) => {
+    const userId = req.user.id;
+    const { id } = req.params;
+
+    const orderData = await OrderModel.getOrderTrackingDetails(id, userId);
+    if (!orderData) {
+        return res.status(404).json({
+            success: false,
+            message: `Product order '${id}' not found`
+        });
+    }
+
+    const user = await UserModel.findById(userId);
+    const items = (orderData.products || []).map(p => {
+        const qty = Number(p.quantity) || 1;
+        const unitPrice = Number(p.price ?? p.unit_price) || 0;
+        return {
+            product_id: p.product_id || null,
+            description: p.name,
+            qty,
+            price: unitPrice,
+            total: Math.round(unitPrice * qty * 100) / 100
+        };
+    });
+
+    const formattedDate = orderData.created_at
+        ? new Date(orderData.created_at).toLocaleString("en-IN", {
+            timeZone: "Asia/Kolkata",
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: true
+        })
+        : "";
+
+    res.json({
+        success: true,
+        invoice: {
+            company: {
+                name: "NOVA BEAUTY",
+                tagline: "SALON FEEL AT HOME",
+                footer_note: "Thank you for choosing Nova Beauty. This is a computer-generated invoice."
+            },
+            invoice_number: `INV-${orderData.booking_id}`,
+            invoice_date: formattedDate,
+            invoice_date_iso: orderData.created_at,
+            order_id: orderData.booking_id,
+            status: String(orderData.status || "pending").toUpperCase(),
+            raw_status: orderData.status || "pending",
+            bill_to: {
+                name: user?.name || "Customer",
+                address: orderData.address || "",
+                city: user?.city || "",
+                phone: orderData.phone || user?.phone || "",
+                email: user?.email || "N/A"
+            },
+            payment_method: orderData.payment_method || "Cash on Delivery",
+            items,
+            summary: {
+                subtotal: Number(orderData.subtotal) || 0,
+                gst_amount: Number(orderData.gst_amount) || 0,
+                total: Number(orderData.total_amount) || 0
+            }
+        }
+    });
+});
