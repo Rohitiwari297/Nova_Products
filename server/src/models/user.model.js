@@ -1,4 +1,5 @@
 import { Db_Pool } from "../config/db_conn.js";
+import bcrypt from "bcryptjs";
 
 export const UserModel = {
     // 1. Email se user find karna
@@ -138,13 +139,13 @@ export const UserModel = {
     // DELETE ACCOUNT (Soft Delete + Anonymize in Transaction)
     // Play Store / App Store compliant: order/invoice history preserve rakhta hai
     // ========================================================
-    deleteCustomerAccount: async (userId) => {
+    deleteCustomerAccount: async (userId, { password, confirm_delete } = {}) => {
         const conn = await Db_Pool.getConnection();
         try {
             await conn.beginTransaction();
 
             const [userRows] = await conn.query(
-                "SELECT id, email, phone, status FROM users WHERE id = ? FOR UPDATE",
+                "SELECT id, email, phone, password, status FROM users WHERE id = ? FOR UPDATE",
                 [userId]
             );
             const user = userRows[0];
@@ -155,6 +156,24 @@ export const UserModel = {
             if ((user.status || "").toLowerCase() === "deleted") {
                 await conn.rollback();
                 return { error: "Account is already deleted", statusCode: 400 };
+            }
+
+            // Security confirmation: password verify (email/password users) ya confirm_delete: true (OTP/Google users)
+            const hasPassword = password !== undefined && password !== null && String(password) !== "";
+            const isExplicitConfirm = confirm_delete === true || confirm_delete === "true";
+
+            if (hasPassword) {
+                const isMatch = await bcrypt.compare(String(password), user.password || "");
+                if (!isMatch) {
+                    await conn.rollback();
+                    return { error: "Invalid password. Account deletion cancelled.", statusCode: 401 };
+                }
+            } else if (!isExplicitConfirm) {
+                await conn.rollback();
+                return {
+                    error: "Confirmation required: provide your password (or confirm_delete: true for OTP/Google accounts).",
+                    statusCode: 400
+                };
             }
 
             // Active bookings / product orders check (taaki ongoing service/order break na ho)

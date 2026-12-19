@@ -164,11 +164,12 @@ export const updateUserProfile = asyncHandler(async (req, res) => {
 
 // ========================================================
 // 3. DELETE USER ACCOUNT (DELETE /api/v1/user/account & /api/v1/user/profile)
-// Play Store / App Store compliant soft-delete & PII anonymization
+// Play Store / App Store compliant soft-delete & PII anonymization (with password / confirm_delete check)
 // ========================================================
 export const deleteUserAccount = asyncHandler(async (req, res) => {
     const userId = req.user.id;
-    const result = await UserModel.deleteCustomerAccount(userId);
+    const { password, confirm_delete } = req.body || {};
+    const result = await UserModel.deleteCustomerAccount(userId, { password, confirm_delete });
 
     if (result.error) {
         return res.status(result.statusCode || 400).json({
