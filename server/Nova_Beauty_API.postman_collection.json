@@ -1646,7 +1646,34 @@
           "response": []
         },
         {
-          "name": "3. Delete User Account",
+          "name": "3. Send Delete Account OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/user/account/send-delete-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "account",
+                "send-delete-otp"
+              ]
+            },
+            "description": "Send a 6-digit SMS OTP to the logged-in customer's registered mobile number to confirm account deletion (valid for 10 minutes)."
+          },
+          "response": []
+        },
+        {
+          "name": "4. Delete User Account (With OTP)",
           "request": {
             "method": "DELETE",
             "header": [
@@ -1671,10 +1698,10 @@
                 "account"
               ]
             },
-            "description": "Soft-delete and anonymize the logged-in customer account. Requires `{ \"password\": \"your_password\" }` for email/password accounts, or `{ \"confirm_delete\": true }` for OTP/Google accounts.",
+            "description": "Verify the 6-digit SMS OTP sent by `/api/v1/user/account/send-delete-otp` and soft-delete/anonymize the customer account. (If account has no phone number linked, pass `{ \"confirm_delete\": true }`.)",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"password\": \"password123\"\n}"
+              "raw": "{\n  \"otp\": \"123456\"\n}"
             }
           },
           "response": []
