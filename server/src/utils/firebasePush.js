@@ -1,5 +1,6 @@
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
+import { getAuth } from "firebase-admin/auth";
 import fs from "fs";
 import path from "path";
 import { config } from "../config/config.js";
@@ -8,12 +9,12 @@ import { Db_Pool } from "../config/db_conn.js";
 let firebaseInitialized = false;
 
 // Firebase Admin SDK ko ek hi baar safely initialize karna
-export const getFirebaseMessaging = () => {
+const ensureFirebaseApp = () => {
     if (!firebaseInitialized && getApps().length === 0) {
         const keyPath = path.resolve(config.firebase.serviceAccountPath);
         if (!fs.existsSync(keyPath)) {
-            console.warn(`Firebase service account file not found at ${keyPath}. Push notifications disabled.`);
-            return null;
+            console.warn(`Firebase service account file not found at ${keyPath}. Firebase features disabled.`);
+            return false;
         }
 
         const serviceAccount = JSON.parse(fs.readFileSync(keyPath, "utf8"));
@@ -24,7 +25,15 @@ export const getFirebaseMessaging = () => {
         console.log(`Firebase Admin SDK initialized for project: ${serviceAccount.project_id}`);
     }
 
-    return getApps().length > 0 ? getMessaging() : null;
+    return getApps().length > 0;
+};
+
+export const getFirebaseMessaging = () => {
+    return ensureFirebaseApp() ? getMessaging() : null;
+};
+
+export const getFirebaseAuth = () => {
+    return ensureFirebaseApp() ? getAuth() : null;
 };
 
 // FCM data payload ko string key-value map me convert karna (FCM requirement)

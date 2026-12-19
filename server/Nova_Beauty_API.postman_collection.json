@@ -379,6 +379,51 @@
             "description": "Verify the reset OTP and update the customer password."
           },
           "response": []
+        },
+        {
+          "name": "9. Continue with Google Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.token) {",
+                  "    pm.collectionVariables.set(\"authToken\", jsonData.token);",
+                  "    console.log(\"Google authToken saved automatically!\");",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_token\": \"PASTE_FIREBASE_OR_GOOGLE_ID_TOKEN_HERE\",\n  \"phone\": \"9709144011\",\n  \"city\": \"Lucknow\",\n  \"referral_code\": \"{{referralCode}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/google",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "google"
+              ]
+            },
+            "description": "Verify Firebase Auth ID token (via Firebase Admin SDK) or raw Google OAuth ID token from the mobile app, login existing user or auto-register new customer (with Google profile photo, unique referral code, and ₹50 bonus if `referral_code` provided). Auto-saves JWT token to `{{authToken}}`."
+          },
+          "response": []
         }
       ]
     },

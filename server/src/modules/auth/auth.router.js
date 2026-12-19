@@ -7,7 +7,8 @@ import {
     forgotPassword,
     resetPassword,
     sendOtp,
-    verifyOtp
+    verifyOtp,
+    googleLogin
 } from "./auth.controller.js";
 import { verifyToken } from "../../middleware/auth.middleware.js";
 
@@ -26,5 +27,8 @@ router.post("/reset-password", resetPassword);
 // Phone OTP Login Routes
 router.post("/send-otp", sendOtp);
 router.post("/verify-otp", verifyOtp);
+
+// Continue with Google (Mobile App Firebase / Google OAuth ID Token)
+router.post("/google", googleLogin);
 
 export default router;

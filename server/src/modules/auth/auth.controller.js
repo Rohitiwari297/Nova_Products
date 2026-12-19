@@ -3,6 +3,7 @@ import { UserModel } from "../../models/user.model.js";
 import { ReferralModel } from "../../models/referral.model.js";
 import { config } from "../../config/config.js";
 import { sendOtpSms } from "../../utils/smsService.js";
+import { getFirebaseAuth } from "../../utils/firebasePush.js";
 import bcrypt from "bcryptjs";
 import { genToken } from "../../utils/genToken.js";
 import { rolesConst, userStatus } from "../../utils/constaint.js";
@@ -450,6 +451,191 @@ export const verifyOtp = asyncHandler(async (req, res) => {
         success: true,
         message: msg,
         is_new_user: isNewUser,
+        referral_bonus_applied: referralResult.applied,
+        referral_bonus_amount: referralResult.reward_amount,
+        token,
+        user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            phone: user.phone,
+            role: user.role,
+            city: user.city,
+            gender: user.gender || null,
+            dob: formatDateOnly(user.dob),
+            profile_pic: user.profile_pic || null,
+            referral_code: user.referral_code,
+            wallet_balance: Number(user.wallet_balance) || 0
+        }
+    });
+});
+
+// Helper: Firebase ID token ya direct Google OAuth ID token verify karna
+const verifyGoogleOrFirebaseToken = async (rawToken) => {
+    // 1. Pehle Firebase Admin Auth se verify karein (agar app Firebase Auth + Google Sign-In use kar rahi ho)
+    const fbAuth = getFirebaseAuth();
+    if (fbAuth) {
+        try {
+            const decoded = await fbAuth.verifyIdToken(rawToken);
+            if (decoded?.email) {
+                return {
+                    email: decoded.email.trim().toLowerCase(),
+                    name: decoded.name || null,
+                    picture: decoded.picture || null,
+                    email_verified: Boolean(decoded.email_verified),
+                    provider: "firebase_google"
+                };
+            }
+        } catch {
+            // Direct Google OAuth ID token ke liye fallback try karein
+        }
+    }
+
+    // 2. Fallback: Google OAuth2 tokeninfo endpoint (agar app seedha google_sign_in idToken bhej rahi ho)
+    const res = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(rawToken)}`,
+        { signal: AbortSignal.timeout(8000) }
+    );
+    if (!res.ok) return null;
+
+    const info = await res.json();
+    if (!info?.email) return null;
+
+    // Optional audience check agar .env me GOOGLE_CLIENT_ID set ho
+    if (process.env.GOOGLE_CLIENT_ID && info.aud !== process.env.GOOGLE_CLIENT_ID) {
+        return null;
+    }
+
+    return {
+        email: String(info.email).trim().toLowerCase(),
+        name: info.name || null,
+        picture: info.picture || null,
+        email_verified: info.email_verified === true || info.email_verified === "true",
+        provider: "google_oauth"
+    };
+};
+
+// ==========================================
+// 9. CONTINUE WITH GOOGLE (POST /api/v1/auth/google)
+// Mobile app ke Firebase / Google ID token ko verify karke Login ya Auto-Register karta hai
+// ==========================================
+export const googleLogin = asyncHandler(async (req, res) => {
+    const rawToken = req.body.id_token || req.body.idToken || req.body.token;
+    const { phone, name, city, referral_code } = req.body;
+
+    if (!rawToken || !String(rawToken).trim()) {
+        return res.status(400).json({
+            success: false,
+            message: "id_token (Firebase or Google ID token) is required"
+        });
+    }
+
+    // 1. Token verify karna
+    let googleUser;
+    try {
+        googleUser = await verifyGoogleOrFirebaseToken(String(rawToken).trim());
+    } catch (err) {
+        console.error("Google token verify error:", err.message);
+        googleUser = null;
+    }
+
+    if (!googleUser || !googleUser.email) {
+        return res.status(401).json({
+            success: false,
+            message: "Invalid or expired Google/Firebase ID token"
+        });
+    }
+
+    const cleanPhone = phone ? normalizePhone(phone) : "";
+
+    // 2. Existing user check (pehle email se, phir optional phone se)
+    let user = await UserModel.findByEmail(googleUser.email);
+    if (!user && cleanPhone && cleanPhone.length === 10) {
+        user = await UserModel.findByPhone(cleanPhone);
+    }
+
+    let isNewUser = false;
+    let referralResult = { applied: false, reward_amount: 0 };
+
+    if (!user) {
+        // First-time Google registration
+        isNewUser = true;
+
+        let referrer = null;
+        if (referral_code && String(referral_code).trim() !== "") {
+            referrer = await ReferralModel.findReferrerByCode(referral_code);
+            if (!referrer) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid referral code"
+                });
+            }
+        }
+
+        const salt = await bcrypt.genSalt(10);
+        const randomHash = await bcrypt.hash(`google_${googleUser.email}_${Date.now()}`, salt);
+        const ownReferralCode = await ReferralModel.generateUniqueCode();
+        const displayName = name
+            ? String(name).trim()
+            : (googleUser.name || googleUser.email.split("@")[0]);
+
+        const newUserId = await UserModel.create({
+            name: displayName,
+            email: googleUser.email,
+            phone: cleanPhone || "",
+            password: randomHash,
+            city: city || null,
+            profile_pic: googleUser.picture || null,
+            referral_code: ownReferralCode,
+            referred_by: referrer ? referrer.id : null,
+            role: rolesConst.CUSTOMER,
+            status: userStatus.ACTIVE
+        });
+
+        // Agar valid referral code diya hai to ₹50 bonus credit karein
+        if (referrer) {
+            referralResult = await ReferralModel.applySignupReferral({
+                newUserId,
+                newUserName: displayName,
+                newUserRole: rolesConst.CUSTOMER,
+                referrer
+            });
+        }
+
+        user = await UserModel.findById(newUserId);
+    } else {
+        // Existing user login: missing email / profile_pic / referral_code sync karein
+        const updates = {};
+        if (!user.email && googleUser.email) updates.email = googleUser.email;
+        if (!user.profile_pic && googleUser.picture) updates.profile_pic = googleUser.picture;
+        if (!user.phone && cleanPhone && cleanPhone.length === 10) updates.phone = cleanPhone;
+
+        if (Object.keys(updates).length > 0) {
+            await UserModel.updateProfile(user.id, updates);
+        }
+
+        if (!user.referral_code) {
+            await ReferralModel.ensureUserReferralCode(user.id);
+        }
+
+        user = await UserModel.findById(user.id);
+    }
+
+    // 3. JWT Token generate karna
+    const token = genToken(user.id, user.role || rolesConst.CUSTOMER);
+
+    let msg = "Google login successful";
+    if (isNewUser) {
+        msg = referralResult.applied
+            ? `Account created with Google & ₹${referralResult.reward_amount} referral bonus added to your wallet!`
+            : "Account created & logged in with Google successfully";
+    }
+
+    res.status(isNewUser ? 201 : 200).json({
+        success: true,
+        message: msg,
+        is_new_user: isNewUser,
+        needs_phone: !user.phone || String(user.phone).trim() === "",
         referral_bonus_applied: referralResult.applied,
         referral_bonus_amount: referralResult.reward_amount,
         token,
