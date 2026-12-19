@@ -403,7 +403,8 @@ export const verifyOtp = asyncHandler(async (req, res) => {
         const salt = await bcrypt.genSalt(10);
         const randomHash = await bcrypt.hash(`otp_${cleanPhone}_${Date.now()}`, salt);
         const ownReferralCode = await ReferralModel.generateUniqueCode();
-        const displayName = name ? String(name).trim() : `Nova User ${cleanPhone.slice(-4)}`;
+        // const displayName = name ? String(name).trim() : `Nova User ${cleanPhone.slice(-4)}`;
+        const displayName = name ? String(name).trim() : "";
 
         const newUserId = await UserModel.create({
             name: displayName,
