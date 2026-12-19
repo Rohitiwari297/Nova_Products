@@ -161,3 +161,28 @@ export const updateUserProfile = asyncHandler(async (req, res) => {
         user: updatedUser
     });
 });
+
+// ========================================================
+// 3. DELETE USER ACCOUNT (DELETE /api/v1/user/account & /api/v1/user/profile)
+// Play Store / App Store compliant soft-delete & PII anonymization
+// ========================================================
+export const deleteUserAccount = asyncHandler(async (req, res) => {
+    const userId = req.user.id;
+    const result = await UserModel.deleteCustomerAccount(userId);
+
+    if (result.error) {
+        return res.status(result.statusCode || 400).json({
+            success: false,
+            message: result.error,
+            ...(result.active_appointments !== undefined ? {
+                active_appointments: result.active_appointments,
+                active_orders: result.active_orders
+            } : {})
+        });
+    }
+
+    res.json({
+        success: true,
+        message: "Your account has been deleted successfully."
+    });
+});

@@ -1644,6 +1644,32 @@
             "description": "Update customer profile using `form-data` (select an image file in `profile_pic` alongside name, gender, dob, city, address) OR `raw` JSON (`profile_pic` URL/Base64)."
           },
           "response": []
+        },
+        {
+          "name": "3. Delete User Account",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{authToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/user/account",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "user",
+                "account"
+              ]
+            },
+            "description": "Soft-delete and anonymize the logged-in customer account (Google Play Store & Apple App Store compliant). Clears cart, saved addresses, and FCM tokens while preserving order/invoice history. Blocks deletion if active bookings or orders exist. Alias: `DELETE /api/v1/user/profile`."
+          },
+          "response": []
         }
       ]
     },

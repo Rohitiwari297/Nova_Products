@@ -1,7 +1,7 @@
 import express from "express";
 import { verifyToken } from "../../middleware/auth.middleware.js";
 import { uploadProfilePhoto } from "../../middleware/upload.middleware.js";
-import { getUserProfile, updateUserProfile } from "./user.controller.js";
+import { getUserProfile, updateUserProfile, deleteUserAccount } from "./user.controller.js";
 import { saveFcmToken } from "../notification/notification.controller.js";
 
 const router = express.Router();
@@ -21,5 +21,9 @@ router.post("/profile/photo", uploadProfilePhoto, updateUserProfile);
 
 // 4. POST /api/v1/user/fcm-token - Device FCM token save karne ka alias endpoint
 router.post("/fcm-token", saveFcmToken);
+
+// 5. DELETE /api/v1/user/account & /profile - User account soft-delete + anonymize (Play Store / App Store)
+router.delete("/account", deleteUserAccount);
+router.delete("/profile", deleteUserAccount);
 
 export default router;
