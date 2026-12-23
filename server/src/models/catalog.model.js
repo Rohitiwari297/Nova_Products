@@ -194,7 +194,29 @@ export const CatalogModel = {
 
     // 4. Get services with filters (category, search, city, pagination)
     getServices: async ({ category, city, search, page = 1, limit = 20 }) => {
-        const offset = (Number(page) - 1) * Number(limit);
+        const pageNum = Math.max(1, Number(page) || 1);
+        const limitNum = Math.max(1, Number(limit) || 20);
+        const offset = (pageNum - 1) * limitNum;
+
+        // Validate city against the clean operational `cities` table instead of
+        // legacy corrupted `services.city` / `services.target_cities` columns
+        // (which contain image filenames for several rows).
+        if (city && String(city).trim()) {
+            const cityCheck = await CatalogModel.checkCityAvailability(city);
+            if (!cityCheck.isAvailable) {
+                return {
+                    total: 0,
+                    page: pageNum,
+                    limit: limitNum,
+                    totalPages: 0,
+                    service_available: false,
+                    message: `Coming soon! We are not available in '${String(city).trim()}' yet.`,
+                    available_cities: cityCheck.availableCities,
+                    services: []
+                };
+            }
+        }
+
         let whereClauses = ["status = 'active'"];
         const params = [];
 
@@ -206,11 +228,6 @@ export const CatalogModel = {
         if (search) {
             whereClauses.push("(name LIKE ? OR about LIKE ?)");
             params.push(`%${search}%`, `%${search}%`);
-        }
-
-        if (city) {
-            whereClauses.push("(city = ? OR target_cities LIKE ? OR target_cities IS NULL OR target_cities = '' OR target_cities = '[]')");
-            params.push(city, `%${city}%`);
         }
 
         const whereSQL = whereClauses.length > 0 ? "WHERE " + whereClauses.join(" AND ") : "";
@@ -229,13 +246,13 @@ export const CatalogModel = {
             ORDER BY id ASC
             LIMIT ? OFFSET ?
         `;
-        const [rows] = await Db_Pool.query(dataQuery, [...params, Number(limit), Number(offset)]);
+        const [rows] = await Db_Pool.query(dataQuery, [...params, limitNum, offset]);
 
         return {
             total,
-            page: Number(page),
-            limit: Number(limit),
-            totalPages: Math.ceil(total / Number(limit)),
+            page: pageNum,
+            limit: limitNum,
+            totalPages: Math.ceil(total / limitNum),
             services: rows.map(service => ({
                 ...service,
                 included_list: service.included ? service.included.split("\n").map(s => s.trim()).filter(Boolean) : [],
