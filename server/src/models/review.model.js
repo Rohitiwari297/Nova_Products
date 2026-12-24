@@ -106,6 +106,7 @@ export const ReviewModel = {
         service_id,
         service_name,
         product_name,
+        beautician_id,
         city,
         min_rating = 1,
         only_with_text = false,
@@ -186,6 +187,10 @@ export const ReviewModel = {
             whereClauses.push("LOWER(TRIM(a.city)) = LOWER(TRIM(?))");
             params.push(city);
         }
+        if (beautician_id) {
+            whereClauses.push("a.beautician_id = ?");
+            params.push(Number(beautician_id));
+        }
         if (service_id) {
             // service_id ke basis par service name nikal kar appointments me match karein
             const [svc] = await Db_Pool.query("SELECT name FROM services WHERE id = ? LIMIT 1", [service_id]);
@@ -216,7 +221,7 @@ export const ReviewModel = {
         );
 
         const [rows] = await Db_Pool.query(
-            `SELECT a.id, a.booking_id, a.service_id, a.service_name AS item_name,
+            `SELECT a.id, a.booking_id, a.service_id, a.beautician_id, a.service_name AS item_name,
                     COALESCE(NULLIF(TRIM(a.customer_name), ''), u.name, 'Customer') AS customer_name,
                     u.profile_pic AS customer_image,
                     b.name AS beautician_name,

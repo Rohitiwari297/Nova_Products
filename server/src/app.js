@@ -15,6 +15,7 @@ import reviewRouter from "./modules/review/review.router.js";
 import walletRouter from "./modules/wallet/wallet.router.js";
 import referralRouter from "./modules/referral/referral.router.js";
 import notificationRouter from "./modules/notification/notification.router.js";
+import beauticianRouter from "./modules/beautician/beautician.router.js";
 import { getTestimonials } from "./modules/review/review.controller.js";
 
 const app = express();
@@ -82,6 +83,9 @@ app.use("/api/v1/referrals", referralRouter);
 
 // Push Notifications & FCM Token Routes mount karein
 app.use("/api/v1/notifications", notificationRouter);
+
+// Beauticians (City-wise Profiles & Ratings) Routes mount karein
+app.use("/api/v1/beauticians", beauticianRouter);
 
 // Booking, Coupon & Appointment Routes mount karein
 app.use("/api/v1", bookingRouter);

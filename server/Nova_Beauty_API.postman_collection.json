@@ -1831,6 +1831,12 @@
                 {
                   "key": "limit",
                   "value": "20"
+                },
+                {
+                  "key": "beautician_id",
+                  "value": "283",
+                  "disabled": true,
+                  "description": "Optional filter by beautician ID"
                 }
               ]
             },
@@ -2248,6 +2254,85 @@
               ]
             },
             "description": "Remove device FCM token on user logout."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Beauticians",
+      "item": [
+        {
+          "name": "1. Get City-wise Beauticians (Sorted by Rating)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/beauticians?city=Bhind&page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "beauticians"
+              ],
+              "query": [
+                {
+                  "key": "city",
+                  "value": "Bhind",
+                  "description": "Operational city name"
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true,
+                  "description": "Optional search by name"
+                },
+                {
+                  "key": "status",
+                  "value": "online",
+                  "disabled": true,
+                  "description": "Optional: online | offline | active"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Booking ke time city-wise beauticians ki profile list, highest rating sabse upar."
+          },
+          "response": []
+        },
+        {
+          "name": "2. Get Beautician Profile & Reviews",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/beauticians/283?reviews_limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "beauticians",
+                "283"
+              ],
+              "query": [
+                {
+                  "key": "reviews_limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Single beautician ki public profile, completed jobs count, average rating, aur recent customer reviews."
           },
           "response": []
         }
