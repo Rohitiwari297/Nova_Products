@@ -9,6 +9,9 @@ const formatBeautician = (row) => {
     const completedJobs = Number(row.completed_jobs) || 0;
     const rawPic = row.profile_pic ? String(row.profile_pic).trim() : "";
 
+    const rawStatus = String(row.status || "offline").toLowerCase();
+    const isActive = rawStatus === "online" || rawStatus === "active";
+
     return {
         id: row.id,
         name: row.name ? String(row.name).trim() : "Beautician",
@@ -19,7 +22,8 @@ const formatBeautician = (row) => {
         completed_jobs: completedJobs,
         experience: row.experience !== null && row.experience !== undefined ? Number(row.experience) : 0,
         status: row.status || "offline",
-        is_online: String(row.status || "").toLowerCase() === "online"
+        is_online: rawStatus === "online",
+        is_active: isActive
     };
 };
 
@@ -48,7 +52,13 @@ export const BeauticianModel = {
             matchedCity = cityCheck.matchedCity;
         }
 
-        const whereClauses = [ACTIVE_BEAUTICIAN_CONDITION];
+        // Base condition: allow 'inactive' when explicitly requested; otherwise show active/online/offline
+        const normalizedStatus = status ? String(status).trim().toLowerCase() : "";
+        const whereClauses = [
+            normalizedStatus === "inactive"
+                ? "u.role = 'beautician'"
+                : ACTIVE_BEAUTICIAN_CONDITION
+        ];
         const params = [];
 
         if (matchedCity) {
@@ -61,9 +71,13 @@ export const BeauticianModel = {
             params.push(`%${String(search).trim()}%`);
         }
 
-        if (status && ["online", "offline", "active"].includes(String(status).toLowerCase())) {
+        if (normalizedStatus === "active") {
+            whereClauses.push("LOWER(COALESCE(u.status, '')) IN ('active', 'online')");
+        } else if (normalizedStatus === "inactive") {
+            whereClauses.push("LOWER(COALESCE(u.status, '')) IN ('inactive', 'offline', 'blocked', 'suspended')");
+        } else if (normalizedStatus === "online" || normalizedStatus === "offline") {
             whereClauses.push("LOWER(u.status) = ?");
-            params.push(String(status).toLowerCase());
+            params.push(normalizedStatus);
         }
 
         const whereSQL = "WHERE " + whereClauses.join(" AND ");

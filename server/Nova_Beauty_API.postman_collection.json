@@ -2291,9 +2291,9 @@
                 },
                 {
                   "key": "status",
-                  "value": "online",
+                  "value": "active",
                   "disabled": true,
-                  "description": "Optional: online | offline | active"
+                  "description": "Optional: active (online+active) | inactive (offline+inactive) | online | offline"
                 },
                 {
                   "key": "page",
