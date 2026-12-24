@@ -192,8 +192,8 @@ export const CatalogModel = {
         return rows;
     },
 
-    // 4. Get services with filters (category, search, city, pagination)
-    getServices: async ({ category, city, search, page = 1, limit = 20 }) => {
+    // 4. Get services with filters (category, search, city, status, pagination)
+    getServices: async ({ category, city, search, status = "active", page = 1, limit = 20 }) => {
         const pageNum = Math.max(1, Number(page) || 1);
         const limitNum = Math.max(1, Number(limit) || 20);
         const offset = (pageNum - 1) * limitNum;
@@ -217,8 +217,15 @@ export const CatalogModel = {
             }
         }
 
-        let whereClauses = ["status = 'active'"];
+        let whereClauses = [];
         const params = [];
+
+        const normalizedStatus = String(status || "active").trim().toLowerCase();
+        if (normalizedStatus === "inactive") {
+            whereClauses.push("LOWER(status) = 'inactive'");
+        } else if (normalizedStatus !== "all") {
+            whereClauses.push("LOWER(status) = 'active'");
+        }
 
         if (category) {
             whereClauses.push("category = ?");
@@ -240,7 +247,7 @@ export const CatalogModel = {
         // Fetch paginated data
         const dataQuery = `
             SELECT id, name, price, duration, category, about, included, experts, image, 
-                   offer_percentage, offer_text, gst_percentage
+                   offer_percentage, offer_text, gst_percentage, status
             FROM services 
             ${whereSQL}
             ORDER BY id ASC

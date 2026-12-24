@@ -111,8 +111,8 @@ export const getCategories = asyncHandler(async (req, res) => {
 // 4. Get services list (with category, city, search, pagination)
 export const getServices = asyncHandler(async (req, res) => {
     try {
-        const { category, city, search, page = 1, limit = 20 } = req.query;
-        const result = await CatalogModel.getServices({ category, city, search, page, limit });
+        const { category, city, search, status, page = 1, limit = 20 } = req.query;
+        const result = await CatalogModel.getServices({ category, city, search, status, page, limit });
         res.json({
             success: true,
             ...result
