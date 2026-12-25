@@ -123,11 +123,12 @@ export const getServices = asyncHandler(async (req, res) => {
     }
 });
 
-// 5. Get single service details by ID
+// 5. Get single service details by ID (optional ?city=Etawah)
 export const getServiceById = asyncHandler(async (req, res) => {
     try {
         const { id } = req.params;
-        const service = await CatalogModel.getServiceById(id);
+        const { city } = req.query;
+        const service = await CatalogModel.getServiceById(id, city);
 
         if (!service) {
             return res.status(404).json({
