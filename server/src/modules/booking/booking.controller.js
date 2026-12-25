@@ -439,9 +439,16 @@ export const createAppointment = asyncHandler(async (req, res) => {
         }
     }
 
-    const gstPercentage = 0.00;
-    const gstAmount = 0.00;
-    const finalAmount = Math.max(0, subtotal + gstAmount - couponDiscount);
+    // 5b. Admin settings se dynamic Convenience Fee & GST calculate karein
+    // (free_convenience_min_amount ke upar convenience fee ₹0)
+    const charges = await BookingModel.calculateCharges(subtotal);
+    const gstPercentage = charges.gst_percentage;
+    const gstAmount = charges.gst_amount;
+    const convenienceFee = charges.convenience_fee;
+    const finalAmount = Math.max(
+        0,
+        Math.round((subtotal + gstAmount + convenienceFee - couponDiscount) * 100) / 100
+    );
 
     // 6. Generate IDs
     const bookingId = BookingModel.generateBookingId();
@@ -463,6 +470,8 @@ export const createAppointment = asyncHandler(async (req, res) => {
         subtotal: subtotal,
         gst_percentage: gstPercentage,
         gst_amount: gstAmount,
+        extra_price: convenienceFee,
+        extra_reason: convenienceFee > 0 ? "Convenience Fee" : "",
         address: finalAddress,
         city: finalCity,
         lat: finalLat,
@@ -1089,6 +1098,31 @@ export const updateBookedAppointmentServices = asyncHandler(async (req, res) => 
             coupon_discount: newCouponDiscount,
             total_amount: newFinalAmount
         }
+    });
+});
+
+// ========================================================
+// 1B. GET BOOKING CHARGES PREVIEW (GET /api/v1/bookings/charges?subtotal=1529)
+// Booking Summary screen ke liye dynamic Convenience Fee & GST breakdown
+// ========================================================
+export const getBookingCharges = asyncHandler(async (req, res) => {
+    const subtotal = Number(req.query.subtotal ?? req.query.amount ?? 0);
+    if (isNaN(subtotal) || subtotal < 0) {
+        return res.status(400).json({
+            success: false,
+            message: "subtotal must be a valid non-negative number"
+        });
+    }
+
+    const charges = await BookingModel.calculateCharges(subtotal);
+    const message = charges.is_free_convenience
+        ? "No convenience fee applied on this booking!"
+        : `Add services worth ₹${charges.amount_for_free_convenience} more to avoid ₹${charges.configured_convenience_fee} convenience fee.`;
+
+    res.json({
+        success: true,
+        message,
+        charges
     });
 });
 

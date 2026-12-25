@@ -432,5 +432,54 @@ export const BookingModel = {
         } finally {
             conn.release();
         }
+    },
+
+    // 15. Admin `settings` table ke hisaab se Convenience Fee & GST calculate karna
+    // free_convenience_min_amount ke upar convenience_fee = 0 lagta hai
+    calculateCharges: async (subtotal = 0) => {
+        const cleanSubtotal = Math.max(0, Math.round((Number(subtotal) || 0) * 100) / 100);
+
+        const [rows] = await Db_Pool.query(
+            `SELECT setting_key, setting_value
+             FROM settings
+             WHERE setting_key IN ('convenience_fee', 'free_convenience_min_amount', 'gst')`
+        );
+
+        const settingsMap = {};
+        rows.forEach(r => {
+            settingsMap[r.setting_key] = r.setting_value;
+        });
+
+        const configuredFee = Math.max(0, Number(settingsMap.convenience_fee) || 0);
+        const freeMinAmount = Math.max(0, Number(settingsMap.free_convenience_min_amount) || 0);
+        const gstPercentage = Math.max(0, Number(settingsMap.gst) || 0);
+
+        const isFreeConvenience =
+            configuredFee === 0 ||
+            (freeMinAmount > 0 && cleanSubtotal >= freeMinAmount);
+
+        const convenienceFee = isFreeConvenience ? 0 : Math.round(configuredFee * 100) / 100;
+        const amountForFreeConvenience = isFreeConvenience || freeMinAmount === 0
+            ? 0
+            : Math.max(0, Math.round((freeMinAmount - cleanSubtotal) * 100) / 100);
+
+        const gstAmount = cleanSubtotal > 0 && gstPercentage > 0
+            ? Math.round(((cleanSubtotal * gstPercentage) / 100) * 100) / 100
+            : 0;
+
+        const totalExtraCharges = Math.round((convenienceFee + gstAmount) * 100) / 100;
+
+        return {
+            subtotal: cleanSubtotal,
+            convenience_fee: convenienceFee,
+            configured_convenience_fee: configuredFee,
+            free_convenience_min_amount: freeMinAmount,
+            is_free_convenience: isFreeConvenience,
+            amount_for_free_convenience: amountForFreeConvenience,
+            gst_percentage: gstPercentage,
+            gst_amount: gstAmount,
+            total_extra_charges: totalExtraCharges,
+            estimated_total: Math.round((cleanSubtotal + totalExtraCharges) * 100) / 100
+        };
     }
 };

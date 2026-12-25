@@ -814,6 +814,34 @@
           "response": []
         },
         {
+          "name": "1B. Get Booking Charges Preview (Convenience Fee & GST)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/bookings/charges?subtotal=500",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "bookings",
+                "charges"
+              ],
+              "query": [
+                {
+                  "key": "subtotal",
+                  "value": "500",
+                  "description": "Cart service subtotal"
+                }
+              ]
+            },
+            "description": "Admin settings table ke hisaab se dynamic Convenience Fee & GST calculate karta hai. free_convenience_min_amount (default ₹999) ke upar convenience_fee ₹0 hota hai."
+          },
+          "response": []
+        },
+        {
           "name": "1b. Get Available Coupons List",
           "request": {
             "method": "GET",

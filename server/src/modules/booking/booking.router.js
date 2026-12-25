@@ -2,6 +2,7 @@ import express from "express";
 import { verifyToken } from "../../middleware/auth.middleware.js";
 import {
     getAvailableSlots,
+    getBookingCharges,
     getAvailableCoupons,
     applyCoupon,
     createAppointment,
@@ -18,6 +19,9 @@ const router = express.Router();
 
 // 1. GET /api/v1/bookings/available-slots (Public/Protected: date & city slots)
 router.get("/bookings/available-slots", getAvailableSlots);
+
+// 1B. GET /api/v1/bookings/charges?subtotal=1529 (Dynamic Convenience Fee & GST preview)
+router.get("/bookings/charges", getBookingCharges);
 
 // 2A. GET /api/v1/coupons (List all active & approved coupons)
 router.get("/coupons", getAvailableCoupons);
