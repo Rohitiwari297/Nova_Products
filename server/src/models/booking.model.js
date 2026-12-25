@@ -130,7 +130,8 @@ export const BookingModel = {
                     b.name as beautician_name, 
                     b.phone as beautician_phone, 
                     b.rating as beautician_rating, 
-                    b.profile_pic as beautician_image
+                    b.profile_pic as beautician_image,
+                    b.experience as beautician_experience
              FROM appointments a
              LEFT JOIN users u ON a.user_id = u.id
              LEFT JOIN users b ON a.beautician_id = b.id
@@ -138,7 +139,48 @@ export const BookingModel = {
              LIMIT 1`,
             params
         );
-        return rows[0] || null;
+        const appt = rows[0] || null;
+        if (!appt) return null;
+
+        // Assigned beautician ki skills (beautician_service_assignments -> services.category)
+        let beauticianSkills = [];
+        if (appt.beautician_id && Number(appt.beautician_id) > 0) {
+            const [skillRows] = await Db_Pool.query(
+                `SELECT DISTINCT TRIM(s.category) AS category
+                 FROM beautician_service_assignments bsa
+                 INNER JOIN services s ON s.id = bsa.service_id
+                 WHERE bsa.beautician_id = ? AND bsa.status = 'active'
+                   AND s.category IS NOT NULL AND TRIM(s.category) != ''
+                 ORDER BY category ASC`,
+                [appt.beautician_id]
+            );
+            beauticianSkills = skillRows.map(r => r.category);
+        }
+
+        const cleanPhoto = appt.beautician_image && String(appt.beautician_image).trim()
+            ? String(appt.beautician_image).trim()
+            : null;
+        const expYears = appt.beautician_experience !== null && appt.beautician_experience !== undefined
+            ? Number(appt.beautician_experience)
+            : 0;
+
+        return {
+            ...appt,
+            beautician_image: cleanPhoto,
+            beautician_experience: expYears,
+            beautician_skills: beauticianSkills,
+            beautician: appt.beautician_id && Number(appt.beautician_id) > 0
+                ? {
+                    id: appt.beautician_id,
+                    name: appt.beautician_name || null,
+                    phone: appt.beautician_phone || null,
+                    rating: Number(appt.beautician_rating) || 0,
+                    profile_pic: cleanPhoto,
+                    experience: expYears,
+                    skills: beauticianSkills
+                }
+                : null
+        };
     },
 
     // 8. Generate unique booking ID (e.g. ORD-42BA24)
