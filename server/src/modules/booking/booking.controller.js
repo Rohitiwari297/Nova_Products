@@ -439,15 +439,14 @@ export const createAppointment = asyncHandler(async (req, res) => {
         }
     }
 
-    // 5b. Admin settings se dynamic Convenience Fee & GST calculate karein
-    // (free_convenience_min_amount ke upar convenience fee ₹0)
-    const charges = await BookingModel.calculateCharges(subtotal);
+    // 5b. Admin Panel ki `vendor_additional_charges` table aur existing `gst` setting se charges calculate karein
+    const charges = await BookingModel.calculateCharges({ subtotal, city: finalCity });
     const gstPercentage = charges.gst_percentage;
     const gstAmount = charges.gst_amount;
-    const convenienceFee = charges.convenience_fee;
+    const additionalChargesTotal = charges.additional_charges_total;
     const finalAmount = Math.max(
         0,
-        Math.round((subtotal + gstAmount + convenienceFee - couponDiscount) * 100) / 100
+        Math.round((subtotal + gstAmount + additionalChargesTotal - couponDiscount) * 100) / 100
     );
 
     // 6. Generate IDs
@@ -470,8 +469,8 @@ export const createAppointment = asyncHandler(async (req, res) => {
         subtotal: subtotal,
         gst_percentage: gstPercentage,
         gst_amount: gstAmount,
-        extra_price: convenienceFee,
-        extra_reason: convenienceFee > 0 ? "Convenience Fee" : "",
+        additional_charges_total: additionalChargesTotal,
+        additional_charges_details: JSON.stringify(charges.additional_charges),
         address: finalAddress,
         city: finalCity,
         lat: finalLat,
@@ -1102,11 +1101,12 @@ export const updateBookedAppointmentServices = asyncHandler(async (req, res) => 
 });
 
 // ========================================================
-// 1B. GET BOOKING CHARGES PREVIEW (GET /api/v1/bookings/charges?subtotal=1529)
-// Booking Summary screen ke liye dynamic Convenience Fee & GST breakdown
+// 1B. GET BOOKING CHARGES PREVIEW (GET /api/v1/bookings/charges?subtotal=1529&city=Etawah)
+// Admin Panel ki `vendor_additional_charges` table aur existing `gst` setting se breakdown
 // ========================================================
 export const getBookingCharges = asyncHandler(async (req, res) => {
     const subtotal = Number(req.query.subtotal ?? req.query.amount ?? 0);
+    const city = req.query.city || null;
     if (isNaN(subtotal) || subtotal < 0) {
         return res.status(400).json({
             success: false,
@@ -1114,14 +1114,10 @@ export const getBookingCharges = asyncHandler(async (req, res) => {
         });
     }
 
-    const charges = await BookingModel.calculateCharges(subtotal);
-    const message = charges.is_free_convenience
-        ? "No convenience fee applied on this booking!"
-        : `Add services worth ₹${charges.amount_for_free_convenience} more to avoid ₹${charges.configured_convenience_fee} convenience fee.`;
+    const charges = await BookingModel.calculateCharges({ subtotal, city });
 
     res.json({
         success: true,
-        message,
         charges
     });
 });

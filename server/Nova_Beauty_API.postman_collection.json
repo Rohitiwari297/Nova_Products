@@ -819,7 +819,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/bookings/charges?subtotal=500",
+              "raw": "{{baseUrl}}/api/v1/bookings/charges?subtotal=500&city=Etawah",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -834,10 +834,15 @@
                   "key": "subtotal",
                   "value": "500",
                   "description": "Cart service subtotal"
+                },
+                {
+                  "key": "city",
+                  "value": "Etawah",
+                  "description": "Operational city for matching vendor_additional_charges"
                 }
               ]
             },
-            "description": "Admin settings table ke hisaab se dynamic Convenience Fee & GST calculate karta hai. free_convenience_min_amount (default ₹999) ke upar convenience_fee ₹0 hota hai."
+            "description": "Admin Panel ki vendor_additional_charges table aur existing gst setting se dynamic checkout charges calculate karta hai."
           },
           "response": []
         },

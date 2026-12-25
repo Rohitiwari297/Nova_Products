@@ -434,48 +434,97 @@ export const BookingModel = {
         }
     },
 
-    // 15. Admin `settings` table ke hisaab se Convenience Fee & GST calculate karna
-    // free_convenience_min_amount ke upar convenience_fee = 0 lagta hai
-    calculateCharges: async (subtotal = 0) => {
+    // 15. Admin Panel ki `vendor_additional_charges` table aur existing `gst` setting se charges calculate karna
+    // Koi extra settings key add nahi ki gayi — exact Admin Panel "Additional Charges" table use hoti hai
+    calculateCharges: async ({ subtotal = 0, city = null } = {}) => {
         const cleanSubtotal = Math.max(0, Math.round((Number(subtotal) || 0) * 100) / 100);
 
-        const [rows] = await Db_Pool.query(
-            `SELECT setting_key, setting_value
-             FROM settings
-             WHERE setting_key IN ('convenience_fee', 'free_convenience_min_amount', 'gst')`
+        // Existing `gst` setting read karein
+        const [gstRows] = await Db_Pool.query(
+            "SELECT setting_value FROM settings WHERE setting_key = 'gst' LIMIT 1"
+        );
+        const gstPercentage = Math.max(0, Number(gstRows[0]?.setting_value) || 0);
+
+        // City ka active vendor find karein (agar city pass hui ho)
+        let vendorId = null;
+        const cleanCity = city ? String(city).trim() : "";
+        if (cleanCity) {
+            const [vRows] = await Db_Pool.query(
+                `SELECT id FROM vendors
+                 WHERE LOWER(TRIM(city)) = LOWER(TRIM(?)) AND status = 'active'
+                 ORDER BY id ASC LIMIT 1`,
+                [cleanCity]
+            );
+            vendorId = vRows[0]?.id || null;
+        }
+
+        // Active & Approved additional charges fetch karein
+        const [chargeRows] = await Db_Pool.query(
+            `SELECT id, vendor_id, name, description, amount, target_cities, target_vendor_ids, source_charge_id
+             FROM vendor_additional_charges
+             WHERE LOWER(status) = 'active' AND LOWER(approval_status) = 'approved'
+             ORDER BY id ASC`
         );
 
-        const settingsMap = {};
-        rows.forEach(r => {
-            settingsMap[r.setting_key] = r.setting_value;
+        const parseJsonList = (val) => {
+            if (!val) return [];
+            try {
+                const parsed = JSON.parse(val);
+                return Array.isArray(parsed) ? parsed : [];
+            } catch {
+                return [];
+            }
+        };
+
+        // City/vendor match filter
+        const cityLower = cleanCity.toLowerCase();
+        const matched = chargeRows.filter(c => {
+            const targetCities = parseJsonList(c.target_cities).map(x => String(x).trim().toLowerCase());
+            const targetVendors = parseJsonList(c.target_vendor_ids).map(x => String(x).trim());
+
+            if (!cleanCity) {
+                // Bina city ke sirf global admin charges ya saari active charges
+                return Number(c.vendor_id) === 0;
+            }
+
+            if (vendorId && Number(c.vendor_id) === Number(vendorId)) return true;
+            if (targetCities.includes("all") || targetCities.includes(cityLower)) return true;
+            if (vendorId && targetVendors.includes(String(vendorId))) return true;
+            if (Number(c.vendor_id) === 0 && targetCities.length === 0 && targetVendors.length === 0) return true;
+            return false;
         });
 
-        const configuredFee = Math.max(0, Number(settingsMap.convenience_fee) || 0);
-        const freeMinAmount = Math.max(0, Number(settingsMap.free_convenience_min_amount) || 0);
-        const gstPercentage = Math.max(0, Number(settingsMap.gst) || 0);
+        // Deduplicate: agar vendor-specific copy (source_charge_id) maujood hai to parent global row double-count na ho
+        const overriddenSourceIds = new Set(
+            matched
+                .map(c => c.source_charge_id)
+                .filter(Boolean)
+                .map(Number)
+        );
+        const uniqueCharges = matched.filter(c => !overriddenSourceIds.has(Number(c.id)));
 
-        const isFreeConvenience =
-            configuredFee === 0 ||
-            (freeMinAmount > 0 && cleanSubtotal >= freeMinAmount);
+        const additionalCharges = uniqueCharges.map(c => ({
+            id: c.id,
+            name: c.name,
+            description: c.description || "",
+            amount: Math.round((Number(c.amount) || 0) * 100) / 100
+        }));
 
-        const convenienceFee = isFreeConvenience ? 0 : Math.round(configuredFee * 100) / 100;
-        const amountForFreeConvenience = isFreeConvenience || freeMinAmount === 0
-            ? 0
-            : Math.max(0, Math.round((freeMinAmount - cleanSubtotal) * 100) / 100);
+        const additionalChargesTotal = Math.round(
+            additionalCharges.reduce((sum, c) => sum + c.amount, 0) * 100
+        ) / 100;
 
         const gstAmount = cleanSubtotal > 0 && gstPercentage > 0
             ? Math.round(((cleanSubtotal * gstPercentage) / 100) * 100) / 100
             : 0;
 
-        const totalExtraCharges = Math.round((convenienceFee + gstAmount) * 100) / 100;
+        const totalExtraCharges = Math.round((additionalChargesTotal + gstAmount) * 100) / 100;
 
         return {
             subtotal: cleanSubtotal,
-            convenience_fee: convenienceFee,
-            configured_convenience_fee: configuredFee,
-            free_convenience_min_amount: freeMinAmount,
-            is_free_convenience: isFreeConvenience,
-            amount_for_free_convenience: amountForFreeConvenience,
+            city: cleanCity || null,
+            additional_charges: additionalCharges,
+            additional_charges_total: additionalChargesTotal,
             gst_percentage: gstPercentage,
             gst_amount: gstAmount,
             total_extra_charges: totalExtraCharges,
