@@ -1047,20 +1047,37 @@ export const updateBookedAppointmentServices = asyncHandler(async (req, res) => 
     const gstAmount = Number(appointment.gst_amount) || 0;
     const newFinalAmount = Math.max(0, Math.round((newSubtotal + gstAmount - newCouponDiscount) * 100) / 100);
 
-    // 8. Database me appointment update karna
-    await BookingModel.updateAppointmentServices(appointment.id, userId, {
-        service_id: firstServiceId,
-        service_name: newServiceNameStr,
-        services_json: JSON.stringify(currentList),
-        subtotal: newSubtotal,
-        coupon_code: appliedCoupon,
-        coupon_discount: newCouponDiscount,
-        amount: newFinalAmount
-    });
+    // 8. Database me appointment update karna (remove par agar prepaid booking hai to exact difference wallet me refund hoga)
+    const updateResult = await BookingModel.updateAppointmentServices(
+        appointment.id,
+        userId,
+        {
+            service_id: firstServiceId,
+            service_name: newServiceNameStr,
+            services_json: JSON.stringify(currentList),
+            subtotal: newSubtotal,
+            coupon_code: appliedCoupon,
+            coupon_discount: newCouponDiscount,
+            amount: newFinalAmount
+        },
+        {
+            refundIfPrepaid: action === "remove",
+            removedLabel: targetCleanName
+        }
+    );
+
+    const responseMessage = action === "add"
+        ? "Service added to appointment"
+        : updateResult.refunded_to_wallet
+            ? `Service removed from appointment. ₹${updateResult.refund_amount} refunded to your wallet.`
+            : "Service removed from appointment";
 
     res.json({
         success: true,
-        message: action === "add" ? "Service added to appointment" : "Service removed from appointment",
+        message: responseMessage,
+        refunded_to_wallet: updateResult.refunded_to_wallet,
+        refund_amount: updateResult.refund_amount,
+        ...(updateResult.wallet_balance !== null ? { wallet_balance: updateResult.wallet_balance } : {}),
         appointment: {
             id: appointment.id,
             booking_id: appointment.booking_id,

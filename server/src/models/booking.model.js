@@ -300,12 +300,95 @@ export const BookingModel = {
         return rows;
     },
 
-    // 14. Update service & amount of appointment
-    updateAppointmentServices: async (id, userId, updateData) => {
-        const [result] = await Db_Pool.query(
-            "UPDATE appointments SET ? WHERE id = ? AND user_id = ?",
-            [updateData, id, userId]
-        );
-        return result.affectedRows > 0;
+    // 14. Update service & amount of appointment (Prepaid booking se service remove hone par atomic wallet refund bhi karega)
+    updateAppointmentServices: async (id, userId, updateData, { refundIfPrepaid = false, removedLabel = "" } = {}) => {
+        if (!refundIfPrepaid) {
+            const [result] = await Db_Pool.query(
+                "UPDATE appointments SET ? WHERE id = ? AND user_id = ?",
+                [updateData, id, userId]
+            );
+            return {
+                updated: result.affectedRows > 0,
+                refunded_to_wallet: false,
+                refund_amount: 0,
+                wallet_balance: null
+            };
+        }
+
+        const conn = await Db_Pool.getConnection();
+        try {
+            await conn.beginTransaction();
+
+            // Row lock lein taaki concurrent remove calls par double-refund na ho sake
+            const [rows] = await conn.query(
+                `SELECT id, booking_id, amount, payment_method, status
+                 FROM appointments
+                 WHERE id = ? AND user_id = ?
+                 LIMIT 1 FOR UPDATE`,
+                [id, userId]
+            );
+
+            const appt = rows[0];
+            if (!appt) {
+                await conn.rollback();
+                return { updated: false, refunded_to_wallet: false, refund_amount: 0, wallet_balance: null };
+            }
+
+            const pm = (appt.payment_method || "").trim().toLowerCase();
+            const codMethods = ["", "cash on delivery", "cod", "cash", "pay on service", "pay after service"];
+            const isPrepaid = !codMethods.includes(pm);
+
+            const oldAmount = Math.round((Number(appt.amount) || 0) * 100) / 100;
+            const newAmount = Math.round((Number(updateData.amount) || 0) * 100) / 100;
+            const diffAmount = Math.round((oldAmount - newAmount) * 100) / 100;
+
+            await conn.query(
+                "UPDATE appointments SET ? WHERE id = ? AND user_id = ?",
+                [updateData, id, userId]
+            );
+
+            let refundedToWallet = false;
+            let refundAmount = 0;
+
+            if (isPrepaid && diffAmount > 0) {
+                refundedToWallet = true;
+                refundAmount = diffAmount;
+
+                // 1. User ke wallet_balance me removed service ka exact difference credit karein
+                await conn.query(
+                    "UPDATE users SET wallet_balance = COALESCE(wallet_balance, 0) + ? WHERE id = ?",
+                    [refundAmount, userId]
+                );
+
+                // 2. wallet_transactions table me credit passbook entry insert karein
+                const reason = removedLabel
+                    ? `Partial refund for removed service (${removedLabel})`
+                    : "Partial refund for removed service";
+                await conn.query(
+                    "INSERT INTO wallet_transactions (user_id, amount, type, reason, reference_id) VALUES (?, ?, 'credit', ?, ?)",
+                    [userId, refundAmount, reason, appt.booking_id]
+                );
+            }
+
+            const [userRows] = await conn.query(
+                "SELECT wallet_balance FROM users WHERE id = ? LIMIT 1",
+                [userId]
+            );
+            const updatedWalletBalance = Number(userRows[0]?.wallet_balance) || 0;
+
+            await conn.commit();
+
+            return {
+                updated: true,
+                refunded_to_wallet: refundedToWallet,
+                refund_amount: refundAmount,
+                wallet_balance: updatedWalletBalance
+            };
+        } catch (err) {
+            await conn.rollback();
+            throw err;
+        } finally {
+            conn.release();
+        }
     }
 };
