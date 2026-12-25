@@ -193,14 +193,17 @@ export const CatalogModel = {
     },
 
     // 4. Get services with filters (category, search, city, status, pagination)
+    // Website logic: Jab `city` pass ho to us city ke active vendor ke `vendor_service_assignments`
+    // (checkpoint ON: status='active') wale hi services dikhenge, aur `vendor_service_price_overrides`
+    // ke custom price/duration/about/offer apply honge.
     getServices: async ({ category, city, search, status = "active", page = 1, limit = 20 }) => {
         const pageNum = Math.max(1, Number(page) || 1);
         const limitNum = Math.max(1, Number(limit) || 20);
         const offset = (pageNum - 1) * limitNum;
 
-        // Validate city against the clean operational `cities` table instead of
-        // legacy corrupted `services.city` / `services.target_cities` columns
-        // (which contain image filenames for several rows).
+        let matchedCity = null;
+        let vendorId = null;
+
         if (city && String(city).trim()) {
             const cityCheck = await CatalogModel.checkCityAvailability(city);
             if (!cityCheck.isAvailable) {
@@ -215,53 +218,118 @@ export const CatalogModel = {
                     services: []
                 };
             }
+            matchedCity = cityCheck.matchedCity;
+
+            // Us city ka active vendor find karein
+            const [vendorRows] = await Db_Pool.query(
+                `SELECT id FROM vendors
+                 WHERE LOWER(TRIM(city)) = LOWER(TRIM(?)) AND status = 'active'
+                 ORDER BY id ASC
+                 LIMIT 1`,
+                [matchedCity]
+            );
+            vendorId = vendorRows[0]?.id || null;
+
+            // Agar is city me koi active vendor assign nahi hai to koi service visible nahi hogi
+            if (!vendorId) {
+                return {
+                    total: 0,
+                    page: pageNum,
+                    limit: limitNum,
+                    totalPages: 0,
+                    city: matchedCity,
+                    service_available: true,
+                    services: []
+                };
+            }
         }
 
-        let whereClauses = [];
+        const whereClauses = [];
         const params = [];
 
         const normalizedStatus = String(status || "active").trim().toLowerCase();
         if (normalizedStatus === "inactive") {
-            whereClauses.push("LOWER(status) = 'inactive'");
+            whereClauses.push("LOWER(s.status) = 'inactive'");
         } else if (normalizedStatus !== "all") {
-            whereClauses.push("LOWER(status) = 'active'");
+            whereClauses.push("LOWER(s.status) = 'active'");
         }
 
         if (category) {
-            whereClauses.push("category = ?");
+            whereClauses.push("s.category = ?");
             params.push(category);
         }
 
         if (search) {
-            whereClauses.push("(name LIKE ? OR about LIKE ?)");
+            whereClauses.push("(s.name LIKE ? OR s.about LIKE ?)");
             params.push(`%${search}%`, `%${search}%`);
         }
 
+        let fromSQL = "FROM services s";
+        let selectFields = `
+            s.id, s.name, s.price, s.price AS base_price, s.duration, s.category,
+            s.about, s.included, s.experts, s.image,
+            s.offer_percentage, s.offer_text, s.gst_percentage, s.status
+        `;
+
+        if (vendorId) {
+            // Sirf CHECKPOINT SELECTED (vendor_service_assignments.status = 'active') services hi visible honge
+            fromSQL = `
+                FROM services s
+                INNER JOIN vendor_service_assignments vsa
+                    ON vsa.service_id = s.id AND vsa.vendor_id = ? AND vsa.status = 'active'
+                LEFT JOIN vendor_service_price_overrides vspo
+                    ON vspo.service_id = s.id AND vspo.vendor_id = ? AND vspo.status = 'active'
+            `;
+            selectFields = `
+                s.id,
+                s.name,
+                COALESCE(vspo.price, s.price) AS price,
+                s.price AS base_price,
+                COALESCE(NULLIF(TRIM(vspo.duration), ''), s.duration) AS duration,
+                s.category,
+                COALESCE(NULLIF(TRIM(vspo.about), ''), s.about) AS about,
+                COALESCE(NULLIF(TRIM(vspo.included), ''), s.included) AS included,
+                COALESCE(NULLIF(TRIM(vspo.experts), ''), s.experts) AS experts,
+                s.image,
+                COALESCE(vspo.offer_percentage, s.offer_percentage) AS offer_percentage,
+                COALESCE(NULLIF(TRIM(vspo.offer_text), ''), s.offer_text) AS offer_text,
+                COALESCE(vspo.gst_percentage, s.gst_percentage) AS gst_percentage,
+                s.status,
+                1 AS is_vendor_assigned
+            `;
+        }
+
+        const joinParams = vendorId ? [vendorId, vendorId] : [];
         const whereSQL = whereClauses.length > 0 ? "WHERE " + whereClauses.join(" AND ") : "";
 
         // Total count
-        const countQuery = `SELECT COUNT(*) as total FROM services ${whereSQL}`;
-        const [countResult] = await Db_Pool.query(countQuery, params);
+        const countQuery = `SELECT COUNT(DISTINCT s.id) as total ${fromSQL} ${whereSQL}`;
+        const [countResult] = await Db_Pool.query(
+            countQuery,
+            [...(vendorId ? [vendorId, vendorId] : []), ...params]
+        );
         const total = countResult[0]?.total || 0;
 
         // Fetch paginated data
         const dataQuery = `
-            SELECT id, name, price, duration, category, about, included, experts, image, 
-                   offer_percentage, offer_text, gst_percentage, status
-            FROM services 
+            SELECT ${selectFields}
+            ${fromSQL}
             ${whereSQL}
-            ORDER BY id ASC
+            ORDER BY s.id ASC
             LIMIT ? OFFSET ?
         `;
-        const [rows] = await Db_Pool.query(dataQuery, [...params, limitNum, offset]);
+        const [rows] = await Db_Pool.query(dataQuery, [...joinParams, ...params, limitNum, offset]);
 
         return {
             total,
             page: pageNum,
             limit: limitNum,
             totalPages: Math.ceil(total / limitNum),
+            ...(matchedCity ? { city: matchedCity, vendor_id: vendorId } : {}),
             services: rows.map(service => ({
                 ...service,
+                price: Number(service.price) || 0,
+                base_price: Number(service.base_price) || 0,
                 included_list: service.included ? service.included.split("\n").map(s => s.trim()).filter(Boolean) : [],
                 experts_list: service.experts ? service.experts.split("\n").map(s => s.trim()).filter(Boolean) : []
             }))
