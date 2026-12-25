@@ -1053,7 +1053,8 @@ export const updateBookedAppointmentServices = asyncHandler(async (req, res) => 
 
     const newServiceNameStr = formattedNames.join(", ");
     const gstAmount = Number(appointment.gst_amount) || 0;
-    const newFinalAmount = Math.max(0, Math.round((newSubtotal + gstAmount - newCouponDiscount) * 100) / 100);
+    const additionalChargesTotal = Number(appointment.additional_charges_total) || 0;
+    const newFinalAmount = Math.max(0, Math.round((newSubtotal + gstAmount + additionalChargesTotal - newCouponDiscount) * 100) / 100);
 
     // 8. Database me appointment update karna (remove par agar prepaid booking hai to exact difference wallet me refund hoga)
     const updateResult = await BookingModel.updateAppointmentServices(
