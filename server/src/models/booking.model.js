@@ -1,6 +1,57 @@
 import { Db_Pool } from "../config/db_conn.js";
 import crypto from "crypto";
 
+// Helper: Website (`extra_price`/`service_extra_price`) aur API (`additional_charges_details`/`additional_charges_total`)
+// dono formats ko normalize karke consistent `additional_charges` array & labels return karna
+const normalizeAppointmentCharges = (row) => {
+    let parsedCharges = [];
+    if (row.additional_charges_details) {
+        try {
+            const p = JSON.parse(row.additional_charges_details);
+            if (Array.isArray(p)) parsedCharges = p;
+        } catch {
+            parsedCharges = [];
+        }
+    }
+
+    const storedTotal = Number(row.additional_charges_total) || 0;
+    const serviceExtra = Number(row.service_extra_price) || 0;
+    const extraPrice = Number(row.extra_price) || 0;
+
+    if (parsedCharges.length === 0 && (serviceExtra > 0 || extraPrice > 0)) {
+        const fallbackAmt = Math.round((serviceExtra > 0 ? serviceExtra : extraPrice) * 100) / 100;
+        const fallbackName = row.extra_reason && String(row.extra_reason).trim()
+            ? String(row.extra_reason).trim()
+            : "Service Extra Charges";
+        parsedCharges = [{
+            id: null,
+            name: fallbackName,
+            description: "",
+            amount: fallbackAmt
+        }];
+    }
+
+    const formattedCharges = parsedCharges.map(c => {
+        const amt = Math.round((Number(c.amount) || 0) * 100) / 100;
+        return {
+            ...c,
+            amount: amt,
+            label: `${c.name}: ₹${amt.toFixed(2)}`
+        };
+    });
+
+    const total = Math.round(
+        (storedTotal > 0 ? storedTotal : (serviceExtra > 0 ? serviceExtra : extraPrice)) * 100
+    ) / 100;
+
+    return {
+        additional_charges_total: total,
+        service_extra_price: total,
+        additional_charges: formattedCharges,
+        extra_charges_label: total > 0 ? `+ ₹${total.toFixed(2)} extra` : null
+    };
+};
+
 export const BookingModel = {
     // 1. Get beauticians count for capacity check
     getCityBeauticiansCount: async (city) => {
@@ -94,7 +145,8 @@ export const BookingModel = {
         let query = `
             SELECT id, booking_id, user_id, beautician_id, service_id, service_name, services_json,
                    customer_name, customer_phone, booking_date, booking_time, amount, subtotal,
-                   gst_amount, extra_price, extra_reason, additional_charges_total, additional_charges_details,
+                   gst_amount, extra_price, extra_reason, service_extra_price,
+                   additional_charges_total, additional_charges_details,
                    address, city, payment_method, status, otp, rating, coupon_code,
                    coupon_discount, created_at
             FROM appointments
@@ -112,31 +164,10 @@ export const BookingModel = {
 
         query += " ORDER BY id DESC";
         const [rows] = await Db_Pool.query(query, params);
-        return rows.map(row => {
-            let parsedCharges = [];
-            if (row.additional_charges_details) {
-                try {
-                    const p = JSON.parse(row.additional_charges_details);
-                    if (Array.isArray(p)) parsedCharges = p;
-                } catch {
-                    parsedCharges = [];
-                }
-            }
-            const chargesTotal = Math.round((Number(row.additional_charges_total) || 0) * 100) / 100;
-            return {
-                ...row,
-                additional_charges_total: chargesTotal,
-                additional_charges: parsedCharges.map(c => {
-                    const amt = Math.round((Number(c.amount) || 0) * 100) / 100;
-                    return {
-                        ...c,
-                        amount: amt,
-                        label: `${c.name}: ₹${amt.toFixed(2)}`
-                    };
-                }),
-                extra_charges_label: chargesTotal > 0 ? `+ ₹${chargesTotal.toFixed(2)} extra` : null
-            };
-        });
+        return rows.map(row => ({
+            ...row,
+            ...normalizeAppointmentCharges(row)
+        }));
     },
 
     // 7. Get single appointment details by ID or booking_id
@@ -189,31 +220,9 @@ export const BookingModel = {
             ? Number(appt.beautician_experience)
             : 0;
 
-        // Parse additional_charges_details JSON string into clean array for frontend
-        let parsedCharges = [];
-        if (appt.additional_charges_details) {
-            try {
-                const p = JSON.parse(appt.additional_charges_details);
-                if (Array.isArray(p)) parsedCharges = p;
-            } catch {
-                parsedCharges = [];
-            }
-        }
-        const chargesTotal = Math.round((Number(appt.additional_charges_total) || 0) * 100) / 100;
-        const formattedCharges = parsedCharges.map(c => {
-            const amt = Math.round((Number(c.amount) || 0) * 100) / 100;
-            return {
-                ...c,
-                amount: amt,
-                label: `${c.name}: ₹${amt.toFixed(2)}`
-            };
-        });
-
         return {
             ...appt,
-            additional_charges_total: chargesTotal,
-            additional_charges: formattedCharges,
-            extra_charges_label: chargesTotal > 0 ? `+ ₹${chargesTotal.toFixed(2)} extra` : null,
+            ...normalizeAppointmentCharges(appt),
             beautician_image: cleanPhoto,
             beautician_experience: expYears,
             beautician_skills: beauticianSkills,
