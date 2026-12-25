@@ -3,7 +3,6 @@ import { BookingModel } from "../../models/booking.model.js";
 import { AddressModel } from "../../models/address.model.js";
 import { UserModel } from "../../models/user.model.js";
 import { CatalogModel } from "../../models/catalog.model.js";
-import { BeauticianModel } from "../../models/beautician.model.js";
 import { sendPushToUser } from "../../utils/firebasePush.js";
 import { Db_Pool } from "../../config/db_conn.js";
 
@@ -305,8 +304,7 @@ export const createAppointment = asyncHandler(async (req, res) => {
         coupon_code,
         payment_method = "Cash on Delivery",
         customer_name,
-        customer_phone,
-        beautician_id
+        customer_phone
     } = req.body;
 
     // 1. Validation
@@ -363,19 +361,6 @@ export const createAppointment = asyncHandler(async (req, res) => {
         });
     }
     finalCity = cityCheck.matchedCity;
-
-    // Optional: Customer ne agar booking ke time beautician choose ki hai to validate karein
-    let selectedBeauticianId = null;
-    if (beautician_id !== undefined && beautician_id !== null && String(beautician_id).trim() !== "") {
-        const bCheck = await BeauticianModel.validateForBooking(beautician_id, finalCity);
-        if (bCheck.error) {
-            return res.status(bCheck.statusCode || 400).json({
-                success: false,
-                message: bCheck.error
-            });
-        }
-        selectedBeauticianId = bCheck.beautician.id;
-    }
 
     // 4. Calculate Services Total & Names (duplicate service_id merge karke clean list banana)
     const mergedServiceMap = new Map();
@@ -466,7 +451,7 @@ export const createAppointment = asyncHandler(async (req, res) => {
     const appointmentPayload = {
         booking_id: bookingId,
         user_id: userId,
-        beautician_id: selectedBeauticianId,
+        beautician_id: null, // Vendor khud panel se beautician assign karega (booking par Unassigned rahega)
         service_id: serviceIds[0] || null,
         service_name: serviceNameStr,
         services_json: JSON.stringify(bookedServicesList),
